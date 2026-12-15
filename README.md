@@ -4,7 +4,7 @@ Your phone saves links and files to **your own private GitHub repository**. This
 into the worker that reads them: recordings, web pages, PDFs, photos, and videos from the words you bring become a
 transcript, notes, key lessons with their moment, tags and topic pages, pushed back for the phone to show.
 
-Node 22+, no npm packages. Nothing runs on anyone's server: git and `gh` use your own login, and the AI is your own
+Node 22+ (22.18+ for the chats part), no npm packages. Nothing runs on anyone's server: git and `gh` use your own login, and the AI is your own
 Claude Code (`claude -p` with no tools; saved text is passed as data, never as instructions).
 
 ## Install
@@ -47,6 +47,17 @@ The Chat Organiser browser extension backs up your Meta AI, ChatGPT, Claude, Gro
 GitHub repository (`ai-chats`). `myind-chats` (in `plugins/myind/scripts/chats/`) lets Claude Code and Codex search,
 read, relate and analyse them through a local index (`node:sqlite` + FTS5, Node 22.18+), and save what they learn
 back as **draft** insights that you keep or drop. It calls no AI of its own: the agent you are using does the thinking.
+
+**What the chats part needs** (the rest of the plugin works without it, and `myind-chats doctor` says what is missing):
+
+- **Node 22.18 or newer** (for `node:sqlite` with FTS5). Check with `node -v`.
+- **git** and the **GitHub CLI `gh`, signed in** (`gh auth login`), so your private repository can be cloned.
+- **Your own private chats repository**: the Chat Organiser extension makes it when you turn on Settings → Sync with
+  GitHub. A public repository is never read.
+- Optional: `myind-chats setup --codex` for Codex, `setup --agents` / `setup --gemini` for other CLI AIs.
+
+After installing, start a new Claude Code session (or restart this one) so the chats skill loads, then run
+`myind-chats doctor`.
 
 ```bash
 C=plugins/myind/scripts/chats/myind-chats.mjs      # or the path the SessionStart line shows
