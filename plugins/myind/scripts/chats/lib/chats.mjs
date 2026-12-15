@@ -49,6 +49,28 @@ export function readChatFile(dir, rel) {
 	}
 }
 
+const GENERIC = /^(?:untitled|new chat|new conversation|chat|conversation)$/i
+const clean = (t) =>
+	String(t ?? '')
+		.replace(/<image\b[^>]*>(?:<\/image>)?/gi, ' ')
+		.replace(/\[image\]/gi, ' ')
+		.split('\n')
+		.map((l) => l.replace(/\s+/g, ' ').trim())
+		.find((l) => /\p{L}.*\p{L}.*\p{L}/u.test(l)) ?? ''
+
+/**
+ * A title worth showing. Some sites give every chat the page's title ("Meta AI - Your AI Assistant for …" on all of
+ * them), and agent sessions start with an image tag: then the first line of what was asked is used instead.
+ */
+export function displayTitle(c) {
+	const t = clean(c.title).replace(/^\(\d+\)\s*/, '')
+	const lbl = providerLabel(c.provider)
+	const generic = !t || GENERIC.test(t) || t === lbl || t.startsWith(`${lbl} - `) || t.startsWith(`${lbl} | `)
+	if (!generic) return t.slice(0, 160)
+	const first = clean(c.firstPrompt) || clean((c.messages ?? []).find((m) => m.role === 'user')?.text)
+	return (first || t || 'Untitled').slice(0, 120)
+}
+
 const num = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0)
 export const timeOf = (c) => num(c.updatedAt) || num(c.createdAt)
 
@@ -106,20 +128,23 @@ export function snippet(text, words, width = 160) {
 	return `${start > 0 ? '…' : ''}${t.slice(start, start + width).trim()}${start + width < t.length ? '…' : ''}`
 }
 
-/** Lines of the chat's messages that hold any of the words: [{ msg, role, line }], at most `max`. */
+/** The lines of the chat's messages holding the most of the words: [{ msg, role, line }], at most `max`, in chat order. */
 export function matchingLines(chat, words, max = 3) {
-	const out = []
-	if (!words.length) return out
+	if (!words.length) return []
+	const found = []
 	for (const [i, m] of (chat.messages ?? []).entries()) {
-		for (const line of String(m.text ?? '').split('\n')) {
+		for (const [j, line] of String(m.text ?? '').split('\n').entries()) {
 			const low = line.toLowerCase()
-			if (words.some((w) => low.includes(w))) {
-				out.push({ msg: i, role: m.role, line: snippet(line, words) })
-				if (out.length >= max) return out
-			}
+			const n = words.filter((w) => low.includes(w)).length
+			if (n) found.push({ msg: i, j, n, role: m.role, line })
 		}
+		if (found.length > 400) break
 	}
-	return out
+	return found
+		.sort((a, b) => b.n - a.n || a.msg - b.msg || a.j - b.j)
+		.slice(0, max)
+		.sort((a, b) => a.msg - b.msg || a.j - b.j)
+		.map((x) => ({ msg: x.msg, role: x.role, line: snippet(x.line, words) }))
 }
 
 const who = (role, chat) => (role === 'user' ? 'You' : role === 'assistant' ? label(chat.provider) : role || 'note')
@@ -128,7 +153,7 @@ const who = (role, chat) => (role === 'user' ? 'You' : role === 'assistant' ? la
 export function chatHeader(chat) {
 	const topics = [...new Set([...(chat.aiTopics ?? []), ...(chat.tags ?? [])])].filter(Boolean)
 	return [
-		`# ${mask(chat.title || 'Untitled')}`,
+		`# ${mask(displayTitle(chat))}`,
 		'',
 		`- id: \`${chat.id}\` (short \`${shortOf(chat.id)}\`)`,
 		`- ${label(chat.provider)}${chat.model ? ` · ${chat.model}` : ''} · started ${when(num(chat.createdAt))} · updated ${when(timeOf(chat))}`,

@@ -50,13 +50,14 @@ test('today: provider filter (key or label), --since, newest first', () => {
 	assert.equal(w.cli(['today', '--since', 'whenever']).code, 2)
 })
 
-test('search: title matches rank first, all words before some, filters apply, matching lines shown', () => {
+test('search: rarer words count more, title matches rank first, filters apply, matching lines shown', () => {
 	const r = w.cli(['search', 'github release redirect', '--json']).json()
 	assert.deepEqual(r.results.slice(0, 3).map((x) => x.matched), [3, 3, 3])
 	assert.equal(r.results[0].id, 'meta:AAA111', 'all three words in its title')
 	assert.ok(r.results[0].lines.some((l) => /302 redirect/.test(l.line)))
 	const p = w.cli(['search', 'github redirect', '--provider', 'claude', '--json']).json()
 	assert.deepEqual(p.results.map((x) => x.id), ['claude:DDD444'])
+	assert.equal(w.cli(['search', 'release wedding', '--json']).json().results[0].id, 'chatgpt:CCC333', 'one rare word beats one common word')
 	assert.match(w.cli(['search', 'xylophone']).out, /Nothing matches/)
 	const hi = w.cli(['search', 'कविता', '--json']).json()
 	assert.equal(hi.results[0]?.id, 'grok:FFF666', 'Devanagari words are found')
@@ -124,6 +125,14 @@ test('analyse: the chats as Markdown, existing insights, the template; --today p
 	assert.match(text, /Reel script ideas/)
 	assert.ok(!w.cli(['analyse', 'codex-cli:EEE555']).out.includes(SECRET))
 	assert.equal(w.cli(['analyse']).code, 2)
+})
+
+test('a site-wide page title is replaced by the first line asked; image tags are dropped', async () => {
+	const { displayTitle } = await import('../../plugins/myind/scripts/chats/lib/chats.mjs')
+	assert.equal(displayTitle({ provider: 'meta', title: '(1) Meta AI - Your AI Assistant for Images, Shopping and More', firstPrompt: '[image]\nplan my kite festival\nmore' }), 'plan my kite festival')
+	assert.equal(displayTitle({ provider: 'codex-cli', title: '<image name=[Image #1] path="a.png"></image> fix the header' }), 'fix the header')
+	assert.equal(displayTitle({ provider: 'chatgpt', title: 'Wedding App Colors' }), 'Wedding App Colors')
+	assert.equal(displayTitle({ provider: 'meta', title: 'Meta AI', messages: [{ role: 'user', text: 'hello there friend' }] }), 'hello there friend')
 })
 
 test('fixture is the shape the extension writes', () => {

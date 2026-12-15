@@ -34,10 +34,12 @@ const brief = (r) => ({ id: r.id, short: r.short, provider: r.provider, title: m
 
 export function today(store, o = {}) {
 	const since = o.since ?? 'today'
-	const rows = filterRows(store.index.rows(), { provider: o.provider, since, topic: o.topic }).slice(0, o.limit || 50)
+	const all = filterRows(store.index.rows(), { provider: o.provider, since, topic: o.topic })
+	const rows = all.slice(0, Number(o.limit) || 50)
 	const what = `${o.provider ? `${label(providerKey(o.provider))} ` : ''}chats since ${when(parseSince(since))}`
-	const text = rows.length ? `${rows.length} ${what}:\n${rows.map(line).join('\n')}` : `No ${what}.`
-	return { text, json: { since: parseSince(since), chats: rows.map(brief) } }
+	const count = rows.length < all.length ? `${all.length} ${what} (newest ${rows.length}; --limit N for more)` : `${all.length} ${what}`
+	const text = rows.length ? `${count}:\n${rows.map(line).join('\n')}` : `No ${what}.`
+	return { text, json: { since: parseSince(since), total: all.length, chats: rows.map(brief) } }
 }
 
 export function search(store, q, o = {}) {
@@ -121,25 +123,33 @@ export function graph(store, target, o = {}) {
 	return { text: lines.join('\n'), json: { target: target || null, nodes: nodes.map(brief), edges } }
 }
 
-/** The passages of a chat that hold the words: matching messages, and the reply after a matching question. */
-function passages(chat, words, max = 4, width = 700) {
+/**
+ * The passages of a chat that answer the words: messages scored by the rarity-weighted words they hold (a passage
+ * needs at least half the best score), plus the reply after a matching question. `best` is the top message's score:
+ * chats are compared on one passage holding the words together, not on words scattered over a long session.
+ */
+function passages(chat, words, idf, max = 4, width = 700) {
+	const weight = (w) => idf?.get(w) ?? 1
 	const scored = chat.messages
-		.map((m, i) => ({ i, n: words.filter((w) => String(m.text ?? '').toLowerCase().includes(w)).length }))
-		.filter((x) => x.n)
-		.sort((a, b) => b.n - a.n || a.i - b.i)
-		.slice(0, max)
+		.map((m, i) => {
+			const t = String(m.text ?? '').toLowerCase()
+			return { i, s: words.filter((w) => t.includes(w)).reduce((n, w) => n + weight(w), 0) }
+		})
+		.filter((x) => x.s > 0)
+		.sort((a, b) => b.s - a.s || a.i - b.i)
+	const best = scored[0]?.s ?? 0
+	const top = scored.filter((x) => x.s * 2 >= best).slice(0, max)
 	const pick = new Set()
-	for (const s of scored) {
+	for (const s of top) {
 		pick.add(s.i)
 		if (chat.messages[s.i].role === 'user' && chat.messages[s.i + 1]?.role === 'assistant') pick.add(s.i + 1)
 	}
-	const covered = new Set(words.filter((w) => scored.some((s) => String(chat.messages[s.i].text ?? '').toLowerCase().includes(w))))
 	const list = [...pick].sort((a, b) => a - b).map((i) => {
 		const m = chat.messages[i]
 		const t = String(m.text ?? '')
 		return { msg: i, role: m.role, at: toMs(m.at) || null, text: t.length <= width ? mask(t) : snippet(t, words, width) }
 	})
-	return { list, covered: covered.size }
+	return { list, best }
 }
 
 export function ask(store, question, o = {}) {
@@ -147,25 +157,24 @@ export function ask(store, question, o = {}) {
 	const words = queryWords(question)
 	if (!words.length) throw new UserError('That question has no words to look for.')
 	const max = Math.min(Number(o.limit) || 6, 10)
-	const hits = store.index.search(words).slice(0, 25)
+	const hits = store.index.search(words)
 	const found = []
-	for (const h of hits) {
+	for (const h of hits.slice(0, 30)) {
 		const r = store.index.row(h.id)
 		if (!r || !filterRows([r], o).length) continue
 		const chat = readChatFile(store.dir, r.path)
 		if (!chat) continue
-		const p = passages(chat, words)
-		if (p.list.length) found.push({ row: r, chat, ...p, matched: h.matched })
+		const p = passages(chat, words, hits.idf)
+		if (p.list.length) found.push({ row: r, chat, ...p, score: h.score })
 	}
-	found.sort((a, b) => b.covered - a.covered || b.matched - a.matched)
-	const best = found[0]?.covered || 0
-	const chosen = found.filter((f, i) => i < 3 || f.covered * 2 >= best).slice(0, max)
+	found.sort((a, b) => b.best - a.best || b.score - a.score)
+	const top = found[0]?.best || 0
+	const chosen = found.filter((f, i) => i < 3 || f.best * 1.5 >= top).filter((f) => f.best * 3 >= top).slice(0, max)
 	const head = [`# Context pack: ${question}`, '', 'Answer only from these chats. Cite each point as [chat:<short id>]. If they do not answer it, say so; never fill gaps from memory as if the owner had said it.', '']
 	if (!chosen.length) return { text: `${head[0]}\n\nNo chat mentions ${words.join(', ')}.`, json: { question, words, chats: [] } }
 	const body = chosen.map((f) => [`## [chat:${f.row.short}] ${mask(f.row.title)}`, `${label(f.row.provider)} · ${when(f.row.updatedAt)} · id \`${f.row.id}\``, '', ...f.list.map((p) => `> **${speaker(p.role, f.chat)}**${p.at ? ` (${when(p.at)})` : ''}: ${p.text.replace(/\n/g, '\n> ')}\n`)].join('\n'))
 	return { text: [...head, ...body].join('\n'), json: { question, words, chats: chosen.map((f) => ({ ...brief(f.row), passages: f.list })) } }
 }
-
 export const RULES = [
 	'Never invent a source: every insight cites chats from this pack by id, and every quote is copied exactly (save checks it).',
 	'One insight per idea. kind: summary (one or more chats in short), learning (what was understood), lesson (a rule for next time), plan (next steps), question (left open).',

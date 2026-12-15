@@ -6,9 +6,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { buildGraph } from '../vendor/graph.js'
-import { chatFiles, readChatFile, shortOf, timeOf, toMs } from './chats.mjs'
+import { chatFiles, displayTitle, readChatFile, shortOf, timeOf, toMs } from './chats.mjs'
 
-const VERSION = '1'
+const VERSION = '2'
 const TOKENIZE = `porter unicode61 categories 'L* N* Co Mn Mc'`
 const WEIGHTS = 'bm25(docs, 0, 10, 4, 1)'
 const BODY_MAX = 200_000
@@ -73,7 +73,7 @@ export function rowOf(c) {
 		short: shortOf(c.id),
 		path: c.path,
 		provider: c.provider,
-		title: c.title || 'Untitled',
+		title: displayTitle(c),
 		model: c.model || '',
 		createdAt: toMs(c.createdAt),
 		updatedAt: timeOf(c),
@@ -88,7 +88,8 @@ export function rowOf(c) {
 	}
 }
 
-const graphChat = (c) => ({ id: c.id, title: c.title, firstPrompt: c.firstPrompt, provider: c.provider, category: c.category, folder: c.folder, messages: [{ text: (c.messages ?? []).map((m) => m.text).join(' ').slice(0, 20000) }] })
+// The display title, not the raw one: a site that gives every chat the same page title would otherwise link them all.
+const graphChat = (c) => ({ id: c.id, title: displayTitle(c), firstPrompt: c.firstPrompt, provider: c.provider, category: c.category, folder: c.folder, messages: [{ text: (c.messages ?? []).map((m) => m.text).join(' ').slice(0, 20000) }] })
 
 /** Chat↔chat links from the extension's buildGraph: [{ a, b, weight, why }] with chat ids (no "chat:" prefix). */
 export function chatEdges(chats) {
@@ -211,6 +212,30 @@ export function lock(path) {
 }
 export const unlock = (path) => rmSync(`${path}.lock`, { force: true })
 
+/**
+ * Combines the hits of each word. A word found in most chats ("app", "add") says little, so each word counts by how
+ * rare it is (idf); a chat scores the sum over the words it has. Ties go to BM25 (title 10, summary/topics 4, text 1).
+ * The result carries `idf`, a Map word → weight, for callers that score passages the same way.
+ */
+export function rankHits(per, total) {
+	const N = Math.max(1, total)
+	const idf = new Map([...per].map(([w, rows]) => [w, Math.log((N + 1) / (new Set(rows.map((r) => r.id)).size + 1)) + 0.1]))
+	const found = new Map()
+	for (const [w, rows] of per) {
+		for (const r of rows) {
+			const d = found.get(r.id) ?? found.set(r.id, { id: r.id, matched: 0, score: 0, rank: 0, words: new Set() }).get(r.id)
+			if (d.words.has(w)) continue
+			d.words.add(w)
+			d.matched++
+			d.score += idf.get(w)
+			d.rank += r.rank
+		}
+	}
+	const out = [...found.values()].map(({ words, ...d }) => d).sort((a, b) => b.score - a.score || a.rank - b.rank)
+	out.idf = idf
+	return out
+}
+
 const parseRow = (r) => (r ? { ...r, tags: JSON.parse(r.tags || '[]'), topics: JSON.parse(r.topics || '[]') } : null)
 const phrase = (w) => `"${w.replace(/"/g, '""')}"`
 
@@ -223,23 +248,39 @@ export function sqlIndex(path) {
 		row: (id) => parseRow(db.prepare('SELECT * FROM chats WHERE id = ?').get(id)),
 		byShort: (prefix) => db.prepare('SELECT * FROM chats WHERE short LIKE ?').all(`${prefix}%`).map(parseRow),
 		/** [{ id, matched, rank }] best first: how many words it has, then BM25 (title 10, summary/topics 4, text 1). */
+		/** [{ id, matched, score, rank }] best first (see rankHits). */
 		search(words) {
 			const hit = db.prepare(`SELECT id, ${WEIGHTS} AS rank FROM docs WHERE docs MATCH ?`)
-			const found = new Map()
+			const per = new Map()
 			for (const w of words) {
-				let rows
 				try {
-					rows = hit.all(phrase(w))
+					per.set(w, hit.all(phrase(w)))
 				} catch {
-					continue
-				}
-				for (const r of rows) {
-					const d = found.get(r.id) ?? found.set(r.id, { id: r.id, matched: 0, rank: 0 }).get(r.id)
-					d.matched++
-					d.rank += r.rank
+					per.set(w, [])
 				}
 			}
-			return [...found.values()].sort((a, b) => b.matched - a.matched || a.rank - b.rank)
+			const total = db.prepare('SELECT count(*) AS n FROM chats').get().n
+			const out = rankHits(per, total)
+			// words that sit close together (within 12 words) in one chat count twice: "sign in with apple" in one
+			// sentence beats "sign", "apple" and "flutter" scattered over a long session
+			if (words.length >= 2 && words.length <= 6) {
+				let near = []
+				try {
+					near = db.prepare('SELECT id FROM docs WHERE docs MATCH ?').all(`NEAR(${words.map(phrase).join(' ')}, 12)`)
+				} catch {
+					/* not worth failing a search for */
+				}
+				const bonus = [...out.idf.values()].reduce((a, b) => a + b, 0)
+				const close = new Set(near.map((r) => r.id))
+				for (const d of out) if (close.has(d.id)) {
+					d.score += bonus
+					d.near = true
+				}
+				const idf = out.idf
+				out.sort((a, b) => b.score - a.score || a.rank - b.rank)
+				out.idf = idf
+			}
+			return out
 		},
 		edges: (id) => db.prepare('SELECT a, b, weight, why FROM edges WHERE a = ? OR b = ?').all(id, id),
 		allEdges: () => db.prepare('SELECT a, b, weight, why FROM edges').all(),
@@ -260,23 +301,17 @@ export function scanIndex(dir) {
 		row: (id) => byId.get(id) ?? null,
 		byShort: (prefix) => rows.filter((r) => r.short.startsWith(prefix)),
 		search(words) {
-			const out = []
+			const per = new Map(words.map((w) => [w, []]))
 			for (const c of chats) {
-				const title = (c.title || '').toLowerCase()
+				const title = displayTitle(c).toLowerCase()
 				const meta = [c.aiSummary, ...(c.aiTopics ?? []), ...(c.keywords ?? []), ...(c.tags ?? [])].join(' ').toLowerCase()
 				const body = c.messages.map((m) => m.text ?? '').join('\n').toLowerCase()
-				let matched = 0
-				let rank = 0
 				for (const w of words) {
 					const s = (title.includes(w) ? 10 : 0) + (meta.includes(w) ? 4 : 0) + (body.includes(w) ? 1 : 0)
-					if (s) {
-						matched++
-						rank -= s
-					}
+					if (s) per.get(w).push({ id: c.id, rank: -s })
 				}
-				if (matched) out.push({ id: c.id, matched, rank })
 			}
-			return out.sort((a, b) => b.matched - a.matched || a.rank - b.rank)
+			return rankHits(per, chats.length)
 		},
 		edges: (id) => all().filter((e) => e.a === id || e.b === id),
 		allEdges: all,
