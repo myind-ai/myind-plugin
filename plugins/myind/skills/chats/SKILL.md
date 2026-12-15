@@ -41,6 +41,10 @@ says what is missing. **First time:** `node "$C" sync` (it guesses `<gh login>/a
 | save insights | `save -` (JSON on stdin) or `save file.json`; `--dry-run` checks only |
 | review | `insights [--kind lesson] [--chat <id>] [--status draft]` · `keep <insight-id>` · `drop <insight-id>` |
 
+Times are the chat's last update. Meta AI chats carry no message times, only when the extension saved them, so after a
+bulk import "today" can list many Meta chats: narrow with `search` or ask the owner which one.
+Titles: when a site gives every chat the same page title (Meta AI does), the first line asked is shown instead.
+
 Ids: the 8-character short id (shown everywhere), the full id (`meta:…`), or the start of the provider's id. Add
 `--json` to any command for JSON. Providers: meta, chatgpt, claude, grok, codex-cli, claude-code, gemini, …
 
