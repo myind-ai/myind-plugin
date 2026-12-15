@@ -41,6 +41,35 @@ node $W words <id> talk.vtt --chapters chapters.txt
 node $W add https://youtu.be/<id> --words notes.txt --title "A talk"
 ```
 
+## Your AI chats, inside Claude Code and Codex
+
+The Chat Organiser browser extension backs up your Meta AI, ChatGPT, Claude, Grok and Codex chats to your own private
+GitHub repository (`ai-chats`). `myind-chats` (in `plugins/myind/scripts/chats/`) lets Claude Code and Codex search,
+read, relate and analyse them through a local index (`node:sqlite` + FTS5, Node 22.18+), and save what they learn
+back as **draft** insights that you keep or drop. It calls no AI of its own: the agent you are using does the thinking.
+
+```bash
+C=plugins/myind/scripts/chats/myind-chats.mjs      # or the path the SessionStart line shows
+node $C sync                                        # sparse clone of aico/ to ~/.myind/chats/, index ~/.myind/chats.db
+node $C today --provider meta                       # today's Meta AI chats
+node $C search "302 redirect" --provider chatgpt    # with the matching lines
+node $C show 1a2b3c4d                               # one chat as Markdown, secrets hidden
+node $C related 1a2b3c4d                            # chats sharing distinctive words (the extension's own graph code)
+node $C ask "how did I fix the download?"           # context pack: best 3-6 chats, trimmed, with ids to cite
+node $C analyse --today --provider meta             # analysis pack + the insight template
+node $C save - < insights.json                      # checked (sources, exact quotes, no secrets), saved as drafts
+node $C keep ins_2026-12-15_k3f9q2                  # your decision
+node $C setup --codex                               # instructions in ~/.codex/AGENTS.md + a Codex skill (--remove)
+```
+
+- In Claude Code the `chats` skill (`myind:chats`) knows the flows, a SessionStart line gives counts and drafts
+  waiting, and a UserPromptSubmit hook adds the ids and titles (never message text) of chats a prompt mentions
+  ("what did I ask Meta AI today?", a chat id). Both read only the local index and stay quiet when it isn't there.
+- `save`, `keep` and `drop` commit in the local clone only. They push only with `--push`, and never to a public
+  repository. Insights live in `aico/insights/<aa>/<id>.json`; chat files are never changed.
+- The extension's pure modules (`graph.js`, `importers.js`, `sessions.js`, `db.js`, `secrets.js`, …) are copied
+  unchanged into `scripts/chats/vendor/` with the commit they came from; a test checks the copies.
+
 ## Connect your own repository and branch by hand
 
 ```bash
@@ -79,10 +108,11 @@ the moment in each video.
 ## Tests
 
 ```bash
-node --test "tools/worker/*.test.mjs"
+node --test "tools/worker/*.test.mjs" "tools/chats/*.test.mjs"
 ```
 
-A local bare repository and stand-ins for `gh`, `claude`, `whisper` and `wp-brain`; no network.
+A local bare repository and stand-ins for `gh`, `claude`, `whisper` and `wp-brain`; no network. The chats tests seed a
+bare repository with fixture chats and use a temp `MYIND_HOME` and `CODEX_HOME`.
 
 ## Licence
 

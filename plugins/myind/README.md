@@ -20,7 +20,9 @@ The phone's Settings → Computer shows these lines with your brain repository a
 | `skills/setup` | `/myind:setup`: checks node, git, `gh`, `claude`, ffmpeg, Whisper; installs what is missing **after you say yes**; finds your private brain repository and branch; sets up the worker; on a yes keeps it running (launchd on macOS, a systemd user unit on Linux) |
 | `skills/words` | `/myind:words`: lists the videos waiting for words, you paste or give them (text, `.vtt`, `.srt`), and it learns from them |
 | `skills/myind-brain` | "process my Myind inbox", "what did I save about X", "why did this fail", "update my topics" |
-| `hooks/` | SessionStart: records where the worker is (`~/.myind/plugin.json`), says when jobs are waiting, and when the background copy is older than the plugin |
+| `skills/chats` | "my Meta AI chat today", "what did I ask ChatGPT", "analyse my chats", "lessons from my chats": the owner's AI chats backed up by the Chat Organiser extension, through `scripts/chats/myind-chats.mjs` |
+| `hooks/` | SessionStart: records where the worker is (`~/.myind/plugin.json`), says when jobs are waiting, when the background copy is older than the plugin, and one line on your AI chats (counts, new today, drafts waiting). UserPromptSubmit: ids and titles of chats a prompt mentions (never message text) |
+| `scripts/chats/` | `myind-chats`: sync, today, search, show, related, graph, ask, analyse, save, keep/drop, insights, doctor, `setup --codex`. Node 22.18+, no packages, no AI calls; writes commit locally and push only with `--push` |
 | `worker/` | the Node worker; see [its README](../../tools/worker/README.md) |
 
 ## Video links: you bring the words
