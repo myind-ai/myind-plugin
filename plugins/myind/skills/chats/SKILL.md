@@ -40,6 +40,9 @@ says what is missing. **First time:** `node "$C" sync` (it guesses `<gh login>/a
 | analyse | `analyse <id> <id> …` or `analyse --today [--provider meta]` → analysis pack |
 | save insights | `save -` (JSON on stdin) or `save file.json`; `--dry-run` checks only |
 | review | `insights [--kind lesson] [--chat <id>] [--status draft]` · `keep <insight-id>` · `drop <insight-id>` |
+| this computer's CLI sessions | `import-local [--since 2d] [--claude-code] [--codex-cli] [--gemini-cli]` (kept local, never pushed) |
+| link other CLI agents | `setup --codex` · `setup --agents <project folder or file>` · `setup --gemini` (each with `--remove`) |
+| what is linked | `doctor` (repo, index, local sessions, Claude Code plugin, Codex, AGENTS.md blocks, heartbeat) |
 
 Times are the chat's last update. Meta AI chats carry no message times, only when the extension saved them, so after a
 bulk import "today" can list many Meta chats: narrow with `search` or ask the owner which one.
@@ -53,6 +56,11 @@ Ids: the 8-character short id (shown everywhere), the full id (`meta:…`), or t
 **"Use today's Meta AI chat"**: `today --provider meta`. One match → `show <id>` and work from it. Several → list
 the titles and ask which one (AskUserQuestion). None → say so and offer `today --provider meta --since 2d`. Cite the
 chat by id (`[chat:<short id>]`) in plans, docs and commit bodies.
+
+**"What did I do in Claude Code / Codex today?"**: those sessions reach the repository only after the extension
+imports them. The SessionStart hook reads the last 2 days of this computer's sessions in the background; when the
+owner asks about a session from the last hour, run `import-local --since 1d` first, then `today --provider claude-code`
+(or `codex-cli`, `gemini-cli`). They stay on this computer: never add `--push` unless the owner says to push.
 
 **"What did I ask ChatGPT about X?" / "how did I fix X?"**: `ask "X"` (or `search "X" --provider chatgpt`). Answer
 only from the pack and cite every point `[chat:<short id>]`. If the pack doesn't answer it, say so plainly; never

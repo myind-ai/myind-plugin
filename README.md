@@ -59,12 +59,26 @@ node $C ask "how did I fix the download?"           # context pack: best 3-6 cha
 node $C analyse --today --provider meta             # analysis pack + the insight template
 node $C save - < insights.json                      # checked (sources, exact quotes, no secrets), saved as drafts
 node $C keep ins_2026-12-15_k3f9q2                  # your decision
+node $C import-local --since 2d                     # today's Claude Code / Codex / Gemini CLI sessions, kept local
 node $C setup --codex                               # instructions in ~/.codex/AGENTS.md + a Codex skill (--remove)
+node $C setup --agents ~/code/my-app                # the same block in that project's AGENTS.md (any CLI agent)
+node $C setup --gemini                              # the same block in ~/.gemini/GEMINI.md
+node $C doctor                                      # every link: repo, index, Claude Code, Codex, AGENTS.md, heartbeat
 ```
 
 - In Claude Code the `chats` skill (`myind:chats`) knows the flows, a SessionStart line gives counts and drafts
   waiting, and a UserPromptSubmit hook adds the ids and titles (never message text) of chats a prompt mentions
   ("what did I ask Meta AI today?", a chat id). Both read only the local index and stay quiet when it isn't there.
+- **Any CLI AI:** Codex gets a skill and an `AGENTS.md` block (`setup --codex`); any other agent that reads an
+  instructions file (Codex in a project, Gemini CLI, Cursor, aider, Jules, Amp…) gets the same marked block with
+  `setup --agents [file|folder]` or `setup --gemini`. `--remove` takes out exactly what was written.
+- `import-local` reads this computer's own session logs (`~/.claude/projects`, `~/.codex/sessions`,
+  `~/.gemini/tmp`) with the extension's parsers, so a session from an hour ago is searchable before the extension
+  syncs it. They go to `~/.myind/chats/local/` (secrets hidden, readable by you only), never to the repository unless
+  you add `--push`; the same id as the extension's import means no duplicates. The SessionStart hook does the last 2
+  days in the background (`import-local --auto off` to stop it).
+- A push (`--push` on save, keep, drop or import-local) also writes `aico/index/heartbeat.json` (counts and link
+  states only), which the extension shows as the link's status.
 - `save`, `keep` and `drop` commit in the local clone only. They push only with `--push`, and never to a public
   repository. Insights live in `aico/insights/<aa>/<id>.json`; chat files are never changed.
 - The extension's pure modules (`graph.js`, `importers.js`, `sessions.js`, `db.js`, `secrets.js`, …) are copied
