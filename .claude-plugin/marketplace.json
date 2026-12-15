@@ -6,7 +6,7 @@
     {
       "name": "myind",
       "source": "./plugins/myind",
-      "description": "Read what your phone saved to your private Myind repository (videos, recordings, pages, PDFs) into notes, lessons and topics."
+      "description": "Read what your phone saved to your private Myind repository (videos, recordings, pages, PDFs) into notes, lessons and topics, and use your backed-up AI chats from Claude Code and Codex."
     }
   ]
 }

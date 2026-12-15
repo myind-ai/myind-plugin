@@ -1,8 +1,8 @@
 {
   "name": "myind",
   "displayName": "Myind",
-  "version": "0.5.0",
-  "description": "Process the links and files your phone queued in your private Myind repository, and find what you saved there.",
+  "version": "0.6.0",
+  "description": "Process the links and files your phone queued in your private Myind repository, find what you saved there, and search, analyse and learn from your backed-up AI chats.",
   "author": {
     "name": "Myind AI",
     "url": "https://github.com/myind-ai"
@@ -15,7 +15,9 @@
     "transcript",
     "whisper",
     "notes",
-    "github"
+    "github",
+    "ai-chats",
+    "codex"
   ],
   "homepage": "https://github.com/myind-ai/myind-plugin",
   "repository": "https://github.com/myind-ai/myind-plugin"

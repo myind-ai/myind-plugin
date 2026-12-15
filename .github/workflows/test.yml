@@ -9,4 +9,4 @@ jobs:
         with:
           node-version: 22
       - run: git config --global user.name ci && git config --global user.email ci@example.com
-      - run: node --test "tools/worker/*.test.mjs"
+      - run: node --test "tools/worker/*.test.mjs" "tools/chats/*.test.mjs"
