@@ -1,7 +1,7 @@
 {
   "name": "myind",
   "displayName": "Myind",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Process the links and files your phone queued in your private Myind repository, find what you saved there, and search, analyse and learn from your backed-up AI chats.",
   "author": {
     "name": "Myind AI",
