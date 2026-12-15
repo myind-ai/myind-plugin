@@ -1,0 +1,39 @@
+// VENDORED: copied unchanged from ai-chat-organizer/sessions.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// sessions.js — coding-agent sessions (Claude Code, Codex CLI, Cursor, Gemini CLI, VS Code Copilot):
+// which project folder they ran in, and the command that reopens them in the terminal.
+// Pure functions; the reader shows "Copy resume command" and the Chats sidebar groups sessions by project.
+
+export const AGENT_PROVIDERS = ['claude-code', 'codex-cli', 'cursor', 'gemini-cli', 'copilot-vscode'];
+export const isAgentChat = c => AGENT_PROVIDERS.includes(c && c.provider);
+
+/** Full working folder when known, else ''. Old imports kept only the last folder name (project). */
+export function sessionFolder(c){ return (c && c.cwd) || ''; }
+/** Name used to group sessions: the folder's last part (same as c.project). */
+export function projectName(c){ return (c && (c.project || (c.cwd ? c.cwd.split(/[\\/]/).filter(Boolean).pop() : ''))) || ''; }
+
+const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'"; // POSIX shell single-quote
+
+/**
+ * The command that continues this session where it stopped, or null when the tool has none.
+ * Returns {cmd, note}. `note` says where to run it when the folder is unknown or the command is not exact.
+ */
+export function resumeCommand(c){
+  if (!c || !c.conversationId) return null;
+  const id = c.conversationId, dir = sessionFolder(c), cd = dir ? 'cd ' + q(dir) + ' && ' : '';
+  const where = dir ? '' : 'Run it inside the project folder' + (c.project ? ' “' + c.project + '”' : '') + ' — this session was imported before folders were kept; import it again to add the cd.';
+  switch (c.provider){
+    case 'claude-code': return {cmd: cd + 'claude --resume ' + id, note: where};
+    case 'codex-cli': return {cmd: cd + 'codex resume ' + id, note: where};
+    case 'cursor': return {cmd: cd + 'cursor-agent --resume ' + id, note: (where ? where + ' ' : '') + 'Needs the Cursor CLI (cursor-agent).'};
+    case 'gemini-cli': return {cmd: 'gemini --resume ' + id, note: 'Run it inside the project folder' + (c.project ? ' (' + c.project + ')' : '') + '; Gemini CLI keeps only a hash of the folder. Needs a Gemini CLI version with --resume.'};
+    case 'copilot-vscode': return dir ? {cmd: 'code ' + q(dir), note: 'Opens the project in VS Code; the chat is in the Chat view’s history.'} : null;
+    default: return null;
+  }
+}
+
+/** Sessions grouped by project, biggest first: [{project, count, last}] */
+export function projectGroups(chats){
+  const m = new Map();
+  for (const c of chats){ if (!isAgentChat(c)) continue; const p = projectName(c) || '(no folder)'; const g = m.get(p) || {project: p, count: 0, last: 0}; g.count++; g.last = Math.max(g.last, c.updatedAt || 0); m.set(p, g); }
+  return [...m.values()].sort((a, b) => b.count - a.count || b.last - a.last);
+}
