@@ -10,6 +10,7 @@ import { dirname, join, relative } from 'node:path'
 import { findSecrets } from '../vendor/secrets.js'
 import { INSIGHTS_DIR, mask, queryWords, readChatFile, sha1, toMs } from './chats.mjs'
 import { dbFile, git, headOf, isGithubRemote, repoIsPrivate } from './config.mjs'
+import { writeHeartbeat } from './heartbeat.mjs'
 import { touchHead } from './index-db.mjs'
 import { UserError } from './store.mjs'
 
@@ -166,7 +167,7 @@ export function validate(raw, { store, existing = [], agent, model, now = new Da
 	return { insight, errors, warnings }
 }
 
-function writeJson(dir, rel, obj) {
+export function writeJson(dir, rel, obj) {
 	const file = join(dir, rel)
 	mkdirSync(dirname(file), { recursive: true })
 	const tmp = `${file}.${process.pid}.tmp`
@@ -174,8 +175,13 @@ function writeJson(dir, rel, obj) {
 	renameSync(tmp, file)
 }
 
-/** Commits these paths in the clone; pushes only when asked, and never to a repository that is not private. */
-function commit(store, paths, message, { push = false } = {}) {
+/**
+ * Commits these paths in the clone; pushes only when asked, and never to a repository that is not private. A push also
+ * writes the heartbeat (aico/index/heartbeat.json), which is how the extension knows the CLI link works.
+ */
+export function commit(store, paths, message, { push = false } = {}) {
+	// the heartbeat goes only into a commit that is about to be pushed to a private repository (checked again below)
+	if (push && repoIsPrivate(store.repo) === true) paths = [...paths, writeHeartbeat(store)]
 	const before = headOf(store.dir)
 	const add = git(store.dir, ['add', '--', ...paths])
 	if (!add.ok) throw new UserError(`git add failed: ${add.err}`)

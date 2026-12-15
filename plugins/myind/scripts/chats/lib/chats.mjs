@@ -5,6 +5,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { normalizeChat, providerLabel } from '../vendor/db.js'
 import { findSecrets, redactText } from '../vendor/secrets.js'
+import { localRoot } from './config.mjs'
+
+/** Rows of sessions imported from this computer (import-local) carry this prefix on their path. */
+export const LOCAL_PREFIX = 'local:'
 
 export const CHATS_DIR = join('aico', 'chats')
 export const INSIGHTS_DIR = join('aico', 'insights')
@@ -39,7 +43,8 @@ export function chatFiles(dir) {
 /** One chat file: the normalised chat, or null when the file isn't a chat. */
 export function readChatFile(dir, rel) {
 	try {
-		const j = JSON.parse(readFileSync(join(dir, rel), 'utf8'))
+		const local = rel.startsWith(LOCAL_PREFIX)
+		const j = JSON.parse(readFileSync(local ? join(localRoot(), rel.slice(LOCAL_PREFIX.length)) : join(dir, rel), 'utf8'))
 		const c = j?.chat
 		if (!c || typeof c.id !== 'string') return null
 		const chat = normalizeChat({ ...c, messages: Array.isArray(c.messages) ? c.messages : [] })

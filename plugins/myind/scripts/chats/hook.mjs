@@ -2,8 +2,8 @@
 // Claude Code hooks for the owner's AI chats. Both read only the local index: no network, no rebuild, and any problem
 // at all means saying nothing, so a prompt or a session is never slowed down or failed. They print ids and titles,
 // never message text.
-//   session  SessionStart: one line (counts, new today, drafts waiting). Starts a quiet background sync when the
-//            last pull is older than 10 minutes.
+//   session  SessionStart: one line (counts, new today, drafts waiting). Starts a quiet background sync (and an
+//            import of this computer's CLI sessions) when the last one is older than 10 minutes.
 //   prompt   UserPromptSubmit: only when the prompt mentions chats, a provider and a day, or a chat id, one line per
 //            matching chat.
 import { spawn } from 'node:child_process'
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { label, mask, parseSince, queryWords, startOfDay, when } from './lib/chats.mjs'
 import { PULL_EVERY_MS } from './lib/config.mjs'
 import { readInsights } from './lib/insights.mjs'
+import { localStatus } from './lib/local.mjs'
 import { openFast } from './lib/store.mjs'
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), 'myind-chats.mjs')
@@ -38,11 +39,16 @@ const CHAT_WORDS = /\b(?:my|our|the|today'?s|yesterday'?s)\s+(?:ai\s+|last\s+|re
 
 const line = (r) => `- ${r.short} · ${label(r.provider)} · ${when(r.updatedAt)} · ${mask(r.title).slice(0, 100)}`
 
+// A quiet background `sync --local`: pulls when the last pull is older than 10 minutes, and reads this computer's
+// Claude Code / Codex / Gemini CLI sessions of the last 2 days into the local cache (never pushed). Off with
+// `myind-chats import-local --auto off` or MYIND_CHATS_NO_LOCAL=1.
 function backgroundSync(store) {
 	if (process.env.MYIND_CHATS_NO_AUTOSYNC) return
-	if (Date.now() - (store.lastPull || 0) < PULL_EVERY_MS && !store.stale) return
+	const local = localStatus()
+	const localDue = local.auto && Date.now() - local.lastRun >= PULL_EVERY_MS
+	if (Date.now() - (store.lastPull || 0) < PULL_EVERY_MS && !store.stale && !localDue) return
 	try {
-		spawn(process.execPath, [CLI, 'sync', '--quiet'], { detached: true, stdio: 'ignore' }).unref()
+		spawn(process.execPath, [CLI, 'sync', '--quiet', ...(local.auto ? ['--local'] : [])], { detached: true, stdio: 'ignore' }).unref()
 	} catch {
 		/* next session */
 	}

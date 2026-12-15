@@ -13,6 +13,24 @@ export const DEFAULT_REPO_NAME = 'ai-chats'
 export const home = () => process.env.MYIND_HOME || join(homedir(), '.myind')
 export const statePath = () => join(home(), 'chats.json')
 export const dbFile = () => process.env.MYIND_CHATS_DB || join(home(), 'chats.db')
+/** Sessions read from this computer's CLI logs (import-local) that are not in the repository yet: a cache, never pushed
+ * unless the owner says --push. Same file layout as the repository (aico/chats/<provider>/<aa>/<sha1>.json). */
+export const localRoot = () => join(home(), 'chats', 'local')
+export const localStatePath = () => join(localRoot(), 'state.json')
+
+export function readLocalState() {
+	try {
+		return JSON.parse(readFileSync(localStatePath(), 'utf8'))
+	} catch {
+		return { files: {} }
+	}
+}
+
+/** Part of the index key: changes whenever the local sessions change, so the index is rebuilt with them. */
+export function localStamp() {
+	const s = readLocalState().stamp
+	return s ? `+local:${String(s).slice(0, 12)}` : ''
+}
 
 export function readState() {
 	try {

@@ -7,8 +7,12 @@ import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSyn
 import { dirname } from 'node:path'
 import { buildGraph } from '../vendor/graph.js'
 import { chatFiles, displayTitle, readChatFile, shortOf, timeOf, toMs } from './chats.mjs'
+import { localStamp } from './config.mjs'
+import { localChats } from './local.mjs'
 
 const VERSION = '2'
+/** The index remembers the clone's HEAD plus a stamp of the local sessions (import-local), so either change rebuilds it. */
+const keyed = (head) => (head ? `${head}${localStamp()}` : head)
 const TOKENIZE = `porter unicode61 categories 'L* N* Co Mn Mc'`
 const WEIGHTS = 'bm25(docs, 0, 10, 4, 1)'
 const BODY_MAX = 200_000
@@ -103,9 +107,21 @@ export function chatEdges(chats) {
 		})
 }
 
-/** Every chat in the clone, read and normalised. */
+/**
+ * Every chat in the clone, read and normalised, plus the sessions import-local read from this computer that the
+ * repository does not have yet (or has fewer messages of). A repository copy with as many messages wins.
+ */
 export function readAll(dir) {
-	return chatFiles(dir).map((rel) => readChatFile(dir, rel)).filter(Boolean)
+	const repo = chatFiles(dir).map((rel) => readChatFile(dir, rel)).filter(Boolean)
+	const local = localChats()
+	if (!local.length) return repo
+	const at = new Map(repo.map((c, i) => [c.id, i]))
+	for (const c of local) {
+		const i = at.get(c.id)
+		if (i === undefined) repo.push(c)
+		else if ((c.messages ?? []).length > (repo[i].messages ?? []).length) repo[i] = c
+	}
+	return repo
 }
 
 function fill(db, chats) {
@@ -145,7 +161,7 @@ export function rebuildFile(path, dir, head) {
 			count = chats.length
 			fill(db, chats)
 			const set = db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)')
-			for (const [k, v] of Object.entries({ version: VERSION, head, dir, chats: count, builtAt: Date.now() })) set.run(k, String(v))
+			for (const [k, v] of Object.entries({ version: VERSION, head: keyed(head), dir, chats: count, builtAt: Date.now() })) set.run(k, String(v))
 		} finally {
 			db.close()
 		}
@@ -166,7 +182,7 @@ export function dbState(path, { head = '', dir = '' } = {}) {
 	try {
 		db = new (sqlite())(path, { readOnly: true })
 		const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]))
-		const fresh = meta.version === VERSION && meta.dir === dir && head !== '' && meta.head === head
+		const fresh = meta.version === VERSION && meta.dir === dir && head !== '' && meta.head === keyed(head)
 		return { state: fresh ? 'fresh' : 'stale', chats: Number(meta.chats) || 0, builtAt: Number(meta.builtAt) || 0, head: meta.head }
 	} catch (e) {
 		return { state: 'corrupt', why: e.message }
@@ -184,7 +200,7 @@ export function touchHead(path, before, after) {
 	let db
 	try {
 		db = new (sqlite())(path)
-		const r = db.prepare("UPDATE meta SET value = ? WHERE key = 'head' AND value = ?").run(after, before)
+		const r = db.prepare("UPDATE meta SET value = ? WHERE key = 'head' AND value = ?").run(keyed(after), keyed(before))
 		return r.changes === 1
 	} catch {
 		return false
