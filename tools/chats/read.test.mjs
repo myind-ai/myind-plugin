@@ -109,9 +109,10 @@ test('ask: a context pack of only the chats that hold the answer, trimmed, with 
 	assert.ok(!ids.includes('meta:BBB222') && !ids.includes('grok:FFF666') && !ids.includes('chatgpt:CCC333'))
 	assert.ok(r.chats.every((c) => c.passages.length > 0))
 	const text = w.cli(['ask', 'how did I fix the 302 download redirect?']).out
-	assert.match(text, /Cite each point as \[chat:<short id>\]/)
+	assert.match(text, /Cite as \[chat:<short>\] or \[ins:<id>\]/)
+	assert.match(text, /\(≈\d+ tokens of 2000\)/)
 	assert.match(text, new RegExp(`\\[chat:${short('meta:AAA111')}\\]`))
-	assert.match(w.cli(['ask', 'what about xylophones?']).out, /No chat mentions/)
+	assert.match(w.cli(['ask', 'what about xylophones?']).out, /No chat or insight mentions/)
 })
 
 test('analyse: the chats as Markdown, existing insights, the template; --today picks today', () => {
