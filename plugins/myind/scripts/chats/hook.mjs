@@ -35,7 +35,8 @@ const DAY_WORDS = [
 	[/\bthis week\b|\blast few days\b|\brecent(?:ly)?\b/i, '7d'],
 	[/\blast week\b/i, '14d'],
 ]
-const CHAT_WORDS = /\b(?:my|our|the|today'?s|yesterday'?s)\s+(?:ai\s+|last\s+|recent\s+|latest\s+)?(?:chats?|conversations?)\b|\bchat history\b|\bwhat did i ask\b|\bi asked\b|\bsearch my chats\b|\banaly[sz]e (?:my|the|these) (?:chats|sessions)\b|\blessons? from my chats\b/i
+// "my chats", "today's chat", "what did I ask" — not "the chat": in a repo about chats, "fix the chat header" is code.
+const CHAT_WORDS = /\b(?:my|our|today'?s|yesterday'?s)\s+(?:[\w.-]+\s+){0,2}(?:chats?|conversations?|chat history)\b|\bwhat did i ask\b|\bi asked\b|\bsearch my chats\b|\banaly[sz]e (?:my|the|these) (?:chats|sessions)\b|\blessons? from my chats\b/i
 
 const line = (r) => `- ${r.short} · ${label(r.provider)} · ${when(r.updatedAt)} · ${mask(r.title).slice(0, 100)}`
 
@@ -79,7 +80,10 @@ export function promptLines(store, prompt) {
 	const day = DAY_WORDS.find(([re]) => re.test(text))?.[1] ?? null
 	const aboutChats = CHAT_WORDS.test(text)
 	let note = ''
-	if ((provider && (day || aboutChats)) || (aboutChats && day)) {
+	// a provider and a day count only when the person speaks of their own use ("what did I ask Grok today"), not
+	// "update the Grok adapter today"
+	const mine = aboutChats || /\b(?:i|i'?ve|me|my)\b/i.test(text)
+	if ((provider && day && mine) || (provider && aboutChats) || (aboutChats && day)) {
 		const from = parseSince(day ?? '7d')
 		const list = rows.filter((r) => (!provider || r.provider === provider) && r.updatedAt >= from)
 		for (const r of list.slice(0, MAX_LINES)) found.set(r.id, r)
@@ -88,9 +92,13 @@ export function promptLines(store, prompt) {
 	} else if (aboutChats) {
 		const words = queryWords(text.replace(CHAT_WORDS, ' ')).filter((w) => !/^(meta|chatgpt|gpt|grok|claude|codex|gemini|ai)$/.test(w))
 		if (words.length) {
-			for (const h of store.index.search(words).slice(0, 20)) {
+			const hits = store.index.search(words)
+			// strong enough: the chat holds words worth at least half of the query's total rarity (one common word
+			// shared by hundreds of chats never qualifies)
+			const need = 0.5 * [...hits.idf.values()].reduce((a, b) => a + b, 0)
+			for (const h of hits.slice(0, 20)) {
 				const r = store.index.row(h.id)
-				if (r && (!provider || r.provider === provider) && h.matched >= Math.min(2, words.length)) found.set(r.id, r)
+				if (r && !r.auto && (!provider || r.provider === provider) && h.matched >= Math.min(2, words.length) && h.score >= need) found.set(r.id, r)
 				if (found.size >= 3) break
 			}
 		}
