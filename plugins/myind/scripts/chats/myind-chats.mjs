@@ -8,7 +8,7 @@ import { label, when } from './lib/chats.mjs'
 import { cloneOrPull, currentClone, dbFile, headOf, repoIsPrivate, resolveRepo, run, writeState } from './lib/config.mjs'
 import { dbState, unavailable } from './lib/index-db.mjs'
 import { KINDS, parseInput, readInsights, save, setStatus, STATUSES } from './lib/insights.mjs'
-import { analyse, ask, graph, related, search, show, today } from './lib/read.mjs'
+import { analyse, ask, graph, recall, related, search, show, today, topics } from './lib/read.mjs'
 import { HEARTBEAT, readHeartbeat } from './lib/heartbeat.mjs'
 import { commit } from './lib/insights.mjs'
 import { links } from './lib/links.mjs'
@@ -19,7 +19,7 @@ import { writeFileSync as writeFile, mkdirSync as mkdir } from 'node:fs'
 import { dirname as dirOf, join as joinPath } from 'node:path'
 
 export const CLI = fileURLToPath(import.meta.url)
-const BOOL = new Set(['json', 'full', 'force', 'today', 'push', 'dry-run', 'remove', 'codex', 'agents', 'gemini', 'no-skill', 'offline', 'quiet', 'help', 'reindex', 'local', 'claude', ...SOURCE_NAMES])
+const BOOL = new Set(['json', 'full', 'force', 'today', 'push', 'dry-run', 'remove', 'codex', 'agents', 'gemini', 'no-skill', 'offline', 'quiet', 'help', 'reindex', 'local', 'claude', 'all', ...SOURCE_NAMES])
 
 export function parseArgs(argv) {
 	const pos = []
@@ -47,9 +47,12 @@ const HELP = `myind-chats: your AI chats (from the Chat Organiser extension's pr
   search "words" [--provider] [--since] [--topic] [--limit 10]
   show <id> [--tail 40] [--full]           one chat as Markdown, secrets hidden
   related <id>                             chats sharing distinctive words, and insights citing it
-  graph [<id> | topic:x | #tag | folder:x] the neighbourhood as text (--json for tools)
-  ask "question"                           context pack: the best 3–6 chats, trimmed to what matters, with ids
-  analyse <id>… | --today [--provider]     analysis pack: chats + existing insights + the insight template
+  graph [<id> | cluster:n | topic:x | #tag | folder:x]  the neighbourhood as text (--json for tools)
+  recall "words" [--limit 8]               cheapest first look: learned insights, chats, topics (ids and titles only)
+  ask "question" [--budget 2000]           context pack within a token budget: what you learned, then the best
+                                           passages (BM25 + graph + your keep/drop decisions), with ids to cite
+  topics [--limit 25]                      topic clusters of the keyword graph, biggest first
+  analyse <id>… | --today | --cluster n    analysis pack: chats + existing insights + the insight template
   save <file | ->  [--dry-run]             check and save insights as drafts (commit in the local clone)
   keep <insight-id>… / drop <insight-id>…  the owner's decision (commit in the local clone)
   insights [--kind lesson] [--chat <id>] [--status draft]
@@ -61,6 +64,8 @@ const HELP = `myind-chats: your AI chats (from the Chat Organiser extension's pr
   setup --agents [file|folder] [--remove]  the same block in any agent's instructions file (default ./AGENTS.md)
   setup --gemini [--remove]                the same block in ~/.gemini/GEMINI.md
 
+  Automated sessions (a tool's observer runs, scripted one-shot batches) are left out of lists and searches; --all
+  brings them back.
   Every command: --json for JSON. Ids: the full id, the 8-character short id, or the start of the provider's id.
   save/keep/drop never push unless --push is given (and only to a private repository).`
 
@@ -247,7 +252,7 @@ export function main(argv) {
 		throw new UserError('setup --codex | --agents [file|folder] | --gemini  [--remove]\nClaude Code needs no setup: the plugin brings the skill and hooks.')
 	}
 	if (cmd === 'import-local') return importLocalCmd(o)
-	const store = openStore({ pull: !o.offline, quiet: !!o.quiet })
+	const store = openStore({ pull: !o.offline, quiet: !!o.quiet, all: !!o.all })
 	try {
 		switch (cmd) {
 			case 'today':
@@ -263,6 +268,10 @@ export function main(argv) {
 				return graph(store, rest[0], o)
 			case 'ask':
 				return ask(store, rest.join(' '), o)
+			case 'recall':
+				return recall(store, rest.join(' '), o)
+			case 'topics':
+				return topics(store, o)
 			case 'analyse':
 			case 'analyze':
 				return analyse(store, rest, o)

@@ -3,6 +3,7 @@
 import { PROVIDERS } from '../vendor/db.js'
 import { chatHeader, chatMarkdown, label, mask, matchingLines, parseSince, queryWords, readChatFile, snippet, speaker, startOfDay, toMs, when } from './chats.mjs'
 import { readInsights, template } from './insights.mjs'
+import { matchingInsights, pack, rankChats } from './recall.mjs'
 import { UserError } from './store.mjs'
 
 /** "meta", "Meta AI", "chatgpt", "claude code" → the provider key. */
@@ -97,6 +98,10 @@ export function graph(store, target, o = {}) {
 		ids = [...deg.entries()].sort((a, b) => b[1] - a[1]).slice(0, o.limit || 15).map(([id]) => id)
 		const all = ix.rows().length
 		title = `Most connected chats (${all} chats, ${ix.allEdges().length} keyword links, ${all - deg.size} with none)`
+	} else if (/^cluster:/i.test(target)) {
+		const c = store.index.clusters().find((x) => `cluster:${x.id}` === target.toLowerCase())
+		ids = clusterRows(store, target).slice(0, o.limit || 40).map((r) => r.id)
+		title = `cluster:${c.id} "${c.label}": ${c.size} chats${ids.length < c.size ? ` (the ${ids.length} most connected)` : ''}`
 	} else if (/^(topic|folder):/i.test(target) || target.startsWith('#')) {
 		const [kind, value] = target.startsWith('#') ? ['tag', target.slice(1)] : [target.split(':')[0].toLowerCase(), target.slice(target.indexOf(':') + 1)]
 		const v = value.toLowerCase()
@@ -123,58 +128,70 @@ export function graph(store, target, o = {}) {
 	return { text: lines.join('\n'), json: { target: target || null, nodes: nodes.map(brief), edges } }
 }
 
-/**
- * The passages of a chat that answer the words: messages scored by the rarity-weighted words they hold (a passage
- * needs at least half the best score), plus the reply after a matching question. `best` is the top message's score:
- * chats are compared on one passage holding the words together, not on words scattered over a long session.
- */
-function passages(chat, words, idf, max = 4, width = 700) {
-	const weight = (w) => idf?.get(w) ?? 1
-	const scored = chat.messages
-		.map((m, i) => {
-			const t = String(m.text ?? '').toLowerCase()
-			return { i, s: words.filter((w) => t.includes(w)).reduce((n, w) => n + weight(w), 0) }
-		})
-		.filter((x) => x.s > 0)
-		.sort((a, b) => b.s - a.s || a.i - b.i)
-	const best = scored[0]?.s ?? 0
-	const top = scored.filter((x) => x.s * 2 >= best).slice(0, max)
-	const pick = new Set()
-	for (const s of top) {
-		pick.add(s.i)
-		if (chat.messages[s.i].role === 'user' && chat.messages[s.i + 1]?.role === 'assistant') pick.add(s.i + 1)
-	}
-	const list = [...pick].sort((a, b) => a - b).map((i) => {
-		const m = chat.messages[i]
-		const t = String(m.text ?? '')
-		return { msg: i, role: m.role, at: toMs(m.at) || null, text: t.length <= width ? mask(t) : snippet(t, words, width) }
-	})
-	return { list, best }
+/** A row filter for --provider / --since / --topic, checked once (a bad value fails before any work). */
+function rowFilter(o) {
+	filterRows([], o)
+	return (r) => filterRows([r], o).length > 0
 }
 
+const pickJson = (p) => ({ ...brief(p.row), score: p.score, why: p.why, passages: p.passages.map((x) => ({ msg: x.msg, role: x.role, text: mask(x.text) })) })
+
+/**
+ * Context pack for a question, within --budget tokens (default 2000): kept insights first, then the best passages
+ * (recall.mjs: FTS candidates + graph neighbours, ranked by the extension's retrieval.js, nudged by insight decisions).
+ */
 export function ask(store, question, o = {}) {
 	if (!String(question ?? '').trim()) throw new UserError('Ask a question: myind-chats ask "how did I fix the 302 download?"')
 	const words = queryWords(question)
 	if (!words.length) throw new UserError('That question has no words to look for.')
-	const max = Math.min(Number(o.limit) || 6, 10)
-	const hits = store.index.search(words)
-	const found = []
-	for (const h of hits.slice(0, 30)) {
-		const r = store.index.row(h.id)
-		if (!r || !filterRows([r], o).length) continue
-		const chat = readChatFile(store.dir, r.path)
-		if (!chat) continue
-		const p = passages(chat, words, hits.idf)
-		if (p.list.length) found.push({ row: r, chat, ...p, score: h.score })
-	}
-	found.sort((a, b) => b.best - a.best || b.score - a.score)
-	const top = found[0]?.best || 0
-	const chosen = found.filter((f, i) => i < 3 || f.best * 1.5 >= top).filter((f) => f.best * 3 >= top).slice(0, max)
-	const head = [`# Context pack: ${question}`, '', 'Answer only from these chats. Cite each point as [chat:<short id>]. If they do not answer it, say so; never fill gaps from memory as if the owner had said it.', '']
-	if (!chosen.length) return { text: `${head[0]}\n\nNo chat mentions ${words.join(', ')}.`, json: { question, words, chats: [] } }
-	const body = chosen.map((f) => [`## [chat:${f.row.short}] ${mask(f.row.title)}`, `${label(f.row.provider)} · ${when(f.row.updatedAt)} · id \`${f.row.id}\``, '', ...f.list.map((p) => `> **${speaker(p.role, f.chat)}**${p.at ? ` (${when(p.at)})` : ''}: ${p.text.replace(/\n/g, '\n> ')}\n`)].join('\n'))
-	return { text: [...head, ...body].join('\n'), json: { question, words, chats: chosen.map((f) => ({ ...brief(f.row), passages: f.list })) } }
+	const insights = readInsights(store.dir)
+	const { picks, added } = rankChats(store, question, { k: Math.min(Number(o.limit) || 6, 10), filter: rowFilter(o), insights })
+	const budget = Math.max(300, Number(o.budget) || 2000)
+	const p = pack({ question, picks, insights, words, added, budget })
+	return { text: p.text, json: { question, words, budget, tokens: p.tokens, added, insights: p.insights ?? [], more: p.left, chats: picks.map(pickJson) } }
 }
+
+/**
+ * The cheapest look: what you learned on it, which chats, which topics. Ids and titles only (≈ 150–400 tokens), so
+ * an agent can decide what to open before it spends tokens on passages.
+ */
+export function recall(store, question, o = {}) {
+	const words = queryWords(question)
+	if (!words.length) throw new UserError('Give words to recall: myind-chats recall "sign in with apple"')
+	const insights = readInsights(store.dir)
+	const { picks, added } = rankChats(store, question, { k: Math.min(Number(o.limit) || 8, 15), filter: rowFilter(o), insights })
+	const ins = matchingInsights(insights, words, 5)
+	const clusters = new Map(store.index.clusters().map((c) => [c.id, c]))
+	const touched = new Map()
+	for (const p of picks) if (p.row.cluster && clusters.has(p.row.cluster)) touched.set(p.row.cluster, clusters.get(p.row.cluster))
+	const lines = [`Recall: ${question}`]
+	if (ins.length) lines.push('', 'Learned:', ...ins.map((x) => `  [ins:${x.id}] ${x.kind}${x.status === 'draft' ? ' (draft)' : ''} · ${mask(x.title)}`))
+	lines.push('', picks.length ? 'Chats:' : 'No chat mentions it.')
+	for (const p of picks) lines.push(`  ${line(p.row)}${p.why.bm25 ? '' : '  (linked)'}`)
+	if (touched.size) lines.push('', `Topics: ${[...touched.values()].map((c) => `cluster:${c.id} (${c.label}, ${c.size})`).join(' · ')}`)
+	if (added.length) lines.push(`Also searched for: ${added.join(', ')}`)
+	if (picks.length) lines.push('', `Next: ask "${question}" for the passages · show <id> · graph <id>`)
+	return { text: lines.join('\n'), json: { question, words, added, insights: ins.map(({ path, ...x }) => x), chats: picks.map((p) => ({ ...brief(p.row), score: p.score, why: p.why, cluster: p.row.cluster ?? null })), topics: [...touched.values()] } }
+}
+
+/** Topic clusters of the keyword graph (communities over chats a person typed), biggest first. */
+export function topics(store, o = {}) {
+	const all = store.index.clusters()
+	const list = all.slice(0, Number(o.limit) || 25)
+	const chats = store.index.rows().length
+	if (!list.length) return { text: 'No topics yet: too few chats share distinctive words.', json: { clusters: [] } }
+	const text = [`${all.length} topics over ${chats} chats (shared distinctive words; automated sessions left out). Open one: graph cluster:<n> · analyse --cluster <n>`, ...list.map((c) => `  cluster:${String(c.id).padEnd(4)} ${String(c.size).padStart(4)} chats  latest ${when(c.latest).padEnd(12)}  ${c.label}`)].join('\n')
+	return { text, json: { total: all.length, clusters: list } }
+}
+
+/** The rows of one cluster, the most connected first. */
+export function clusterRows(store, n) {
+	const id = Number(String(n).replace(/^cluster:/, ''))
+	if (!Number.isInteger(id) || !store.index.clusters().some((c) => c.id === id)) throw new UserError(`No topic cluster ${n}. See: myind-chats topics`)
+	const deg = (r) => store.index.edges(r.id).reduce((a, e) => a + e.weight, 0)
+	return store.index.rows().filter((r) => r.cluster === id).map((r) => [r, deg(r)]).sort((a, b) => b[1] - a[1] || b[0].updatedAt - a[0].updatedAt).map(([r]) => r)
+}
+
 export const RULES = [
 	'Never invent a source: every insight cites chats from this pack by id, and every quote is copied exactly (save checks it).',
 	'One insight per idea. kind: summary (one or more chats in short), learning (what was understood), lesson (a rule for next time), plan (next steps), question (left open).',
@@ -185,8 +202,9 @@ export const RULES = [
 export function analyse(store, refs, o = {}) {
 	let rows
 	if (refs.length) rows = refs.map((r) => store.resolve(r))
+	else if (o.cluster) rows = clusterRows(store, o.cluster)
 	else if (o.today || o.since || o.provider || o.topic) rows = filterRows(store.index.rows(), { provider: o.provider, since: o.since ?? (o.today ? 'today' : undefined), topic: o.topic })
-	else throw new UserError('Which chats? Give ids, or --today [--provider meta], --since 2d, --topic x')
+	else throw new UserError('Which chats? Give ids, or --today [--provider meta], --since 2d, --topic x, --cluster n')
 	rows = rows.slice(0, Math.min(Number(o.limit) || 4, 8))
 	if (!rows.length) throw new UserError('No chats match. Try: myind-chats today --since 2d')
 	const ids = new Set(rows.map((r) => r.id))
