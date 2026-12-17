@@ -27,7 +27,7 @@ export function ensureIndex(dir, { force = false } = {}) {
  * The clone and an open index for a command. `pull` pulls first when the last pull is older than 10 minutes (offline
  * is fine: the local copy is used and a note goes to stderr). Throws UserError when nothing has been synced yet.
  */
-export function openStore({ pull = true, quiet = false } = {}) {
+export function openStore({ pull = true, quiet = false, all = false } = {}) {
 	let clone = currentClone()
 	if (!clone) throw new UserError('No chats here yet. Run: myind-chats sync   (it clones your private ai-chats repository)')
 	if (pull && !process.env.MYIND_CHATS_OFFLINE) {
@@ -36,7 +36,7 @@ export function openStore({ pull = true, quiet = false } = {}) {
 		clone = currentClone() ?? clone
 	}
 	const ix = ensureIndex(clone.dir)
-	const index = ix.state === 'fresh' ? sqlIndex(dbFile()) : scanIndex(clone.dir)
+	const index = ix.state === 'fresh' ? sqlIndex(dbFile(), { all }) : scanIndex(clone.dir, { all })
 	return { ...clone, index, chat: (id) => loadChat(clone.dir, index, id), resolve: (ref) => resolveChat(index, ref) }
 }
 

@@ -4,13 +4,15 @@
 // extension's own code) is computed once per build and its chat↔chat links stored, so `related` and `graph` are instant.
 // When node:sqlite or FTS5 is missing, `scanIndex` does the same jobs from the files, slower.
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname } from 'node:path'
-import { buildGraph } from '../vendor/graph.js'
+import { buildGraph, communities, tokenizeLocal } from '../vendor/graph.js'
+import { automatedIds } from '../vendor/sessions.js'
 import { chatFiles, displayTitle, readChatFile, shortOf, timeOf, toMs } from './chats.mjs'
 import { localStamp } from './config.mjs'
 import { localChats } from './local.mjs'
 
-const VERSION = '2'
+const VERSION = '3'
 /** The index remembers the clone's HEAD plus a stamp of the local sessions (import-local), so either change rebuilds it. */
 const keyed = (head) => (head ? `${head}${localStamp()}` : head)
 const TOKENIZE = `porter unicode61 categories 'L* N* Co Mn Mc'`
@@ -60,7 +62,8 @@ const SCHEMA = `
 	CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 	CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, short TEXT, path TEXT, provider TEXT, title TEXT, model TEXT,
 		createdAt INTEGER, updatedAt INTEGER, url TEXT, folder TEXT, category TEXT, tags TEXT, topics TEXT, summary TEXT,
-		messageCount INTEGER, secretCount INTEGER);
+		messageCount INTEGER, secretCount INTEGER, auto INTEGER DEFAULT 0, cluster INTEGER);
+	CREATE TABLE IF NOT EXISTS clusters (id INTEGER PRIMARY KEY, label TEXT, size INTEGER, latest INTEGER);
 	CREATE INDEX IF NOT EXISTS chats_short ON chats(short);
 	CREATE INDEX IF NOT EXISTS chats_time ON chats(updatedAt);
 	CREATE TABLE IF NOT EXISTS edges (a TEXT, b TEXT, weight REAL, why TEXT);
@@ -95,9 +98,59 @@ export function rowOf(c) {
 // The display title, not the raw one: a site that gives every chat the same page title would otherwise link them all.
 const graphChat = (c) => ({ id: c.id, title: displayTitle(c), firstPrompt: c.firstPrompt, provider: c.provider, category: c.category, folder: c.folder, messages: [{ text: (c.messages ?? []).map((m) => m.text).join(' ').slice(0, 20000) }] })
 
-/** Chat↔chat links from the extension's buildGraph: [{ a, b, weight, why }] with chat ids (no "chat:" prefix). */
-export function chatEdges(chats) {
+/**
+ * The keyword graph of the chats a person typed (automated sessions are left out: they would link everything to
+ * everything through their shared template): chat↔chat links, and topic clusters from the extension's communities()
+ * (weighted label propagation), each labelled by the words most of its chats share. Clusters under 3 chats are dropped.
+ */
+export function graphOf(chats) {
 	const g = buildGraph(chats.map(graphChat))
+	const edges = linksOf(g)
+	const clusters = []
+	const member = new Map()
+	const byId = new Map(chats.map((c) => [c.id, c]))
+	for (const group of communities(g)) {
+		if (group.length < 3) continue
+		const label = clusterLabel(group)
+		const id = clusters.length + 1
+		const ids = group.map((n) => n.id.slice(5))
+		const latest = Math.max(0, ...ids.map((x) => timeOf(byId.get(x) ?? {})))
+		clusters.push({ id, label: label || `topic ${id}`, size: group.length, latest })
+		for (const x of ids) member.set(x, id)
+	}
+	return { edges, clusters, member }
+}
+
+// Parts of a home folder path ("/Users/<name>/Documents/…") that agent sessions repeat in every prompt.
+const PATH_WORDS = new Set(['users', 'home', 'documents', 'desktop', 'downloads', 'library', 'private', 'tmp', ...homedir().toLowerCase().split(/[\\/]/).filter(Boolean)])
+// Words that name nothing: link and markup debris, and short codes from URLs (reel ids like "hvrq", "dmpr").
+const JUNK = /^(?:https?|www|com|org|net|html?|utm_\w*|img_\w*|scontent|cdn|div|span|const|let|var|classname|class|style|props|return|function|true|false|null|undefined|json|src|href|png|jpg|jpeg|webp|mp4)$/
+const named = (w) => w.length >= 3 && !JUNK.test(w) && !/\d/.test(w) && !w.includes('_') && /[aeiouy]/.test(w) && !(w.length <= 4 && !/[aeiouy][^aeiouy]*[aeiouy]|^[^aeiouy]?[aeiouy][^aeiouy]{0,2}$/.test(w))
+
+/**
+ * A cluster's name: the words most of its chats share, title words counted twice (titles are what a person wrote or
+ * a site chose to name the chat), body keywords once; link debris and URL codes never.
+ */
+export function clusterLabel(group) {
+	const score = new Map()
+	const chats = new Map()
+	const add = (w, n, id) => {
+		if (!named(w) || PATH_WORDS.has(w)) return
+		score.set(w, (score.get(w) || 0) + n)
+		chats.set(w, (chats.get(w) ?? new Set()).add(id))
+	}
+	for (const n of group) {
+		for (const w of new Set(tokenizeLocal(n.label))) add(w, 2, n.id)
+		for (const w of (n.keywords ?? []).slice(0, 8)) add(w, 1, n.id)
+	}
+	// a word from one chat only (a reel id in its title) names that chat, not the topic
+	return [...score].filter(([w]) => chats.get(w).size >= 2).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 4).map(([w]) => w).join(' · ')
+}
+
+/** Chat↔chat links from the extension's buildGraph: [{ a, b, weight, why }] with chat ids (no "chat:" prefix). */
+export const chatEdges = (chats) => linksOf(buildGraph(chats.map(graphChat)))
+
+function linksOf(g) {
 	return g.edges
 		.filter((e) => e.source.startsWith('chat:') && e.target.startsWith('chat:'))
 		.map((e) => {
@@ -125,18 +178,22 @@ export function readAll(dir) {
 }
 
 function fill(db, chats) {
-	const put = db.prepare(`INSERT OR REPLACE INTO chats VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	const auto = automatedIds(chats)
+	const { edges, clusters, member } = graphOf(chats.filter((c) => !auto.has(c.id)))
+	const put = db.prepare(`INSERT OR REPLACE INTO chats VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	const cl = db.prepare('INSERT INTO clusters VALUES (?, ?, ?, ?)')
 	const doc = db.prepare('INSERT INTO docs (id, title, meta, body) VALUES (?, ?, ?, ?)')
 	const edge = db.prepare('INSERT INTO edges VALUES (?, ?, ?, ?)')
 	db.exec('BEGIN')
 	try {
 		for (const c of chats) {
 			const r = rowOf(c)
-			put.run(r.id, r.short, r.path, r.provider, r.title, r.model, r.createdAt, r.updatedAt, r.url, r.folder, r.category, JSON.stringify(r.tags), JSON.stringify(r.topics), r.summary, r.messageCount, r.secretCount)
+			put.run(r.id, r.short, r.path, r.provider, r.title, r.model, r.createdAt, r.updatedAt, r.url, r.folder, r.category, JSON.stringify(r.tags), JSON.stringify(r.topics), r.summary, r.messageCount, r.secretCount, auto.has(r.id) ? 1 : 0, member.get(r.id) ?? null)
 			const meta = [r.summary, r.topics.join(' '), r.tags.join(' '), r.category, r.folder, r.model].join('\n')
 			doc.run(r.id, r.title, meta, c.messages.map((m) => m.text ?? '').join('\n').slice(0, BODY_MAX))
 		}
-		for (const e of chatEdges(chats)) edge.run(e.a, e.b, e.weight, e.why)
+		for (const e of edges) edge.run(e.a, e.b, e.weight, e.why)
+		for (const c of clusters) cl.run(c.id, c.label, c.size, c.latest)
 		db.exec('COMMIT')
 	} catch (e) {
 		db.exec('ROLLBACK')
@@ -255,12 +312,26 @@ export function rankHits(per, total) {
 const parseRow = (r) => (r ? { ...r, tags: JSON.parse(r.tags || '[]'), topics: JSON.parse(r.topics || '[]') } : null)
 const phrase = (w) => `"${w.replace(/"/g, '""')}"`
 
-/** An open database with the queries the commands need. */
-export function sqlIndex(path) {
-	const db = new (sqlite())(path, { readOnly: true })
+/** An open database with the queries the commands need. `all` keeps automated sessions in lists and searches. */
+export function sqlIndex(path, { all = false } = {}) {
+	return openSql(new (sqlite())(path, { readOnly: true }), { all })
+}
+
+/** The same index built in memory from chats (tests and the retrieval eval). */
+export function memoryIndex(chats, { all = false } = {}) {
+	const db = new (sqlite())(':memory:')
+	db.exec(SCHEMA)
+	fill(db, chats)
+	return openSql(db, { all })
+}
+
+function openSql(db, { all = false } = {}) {
+	const hidden = all ? new Set() : new Set(db.prepare('SELECT id FROM chats WHERE auto = 1').all().map((r) => r.id))
 	return {
 		kind: 'sqlite',
-		rows: () => db.prepare('SELECT * FROM chats ORDER BY updatedAt DESC').all().map(parseRow),
+		automated: hidden.size,
+		rows: () => db.prepare(`SELECT * FROM chats ${all ? '' : 'WHERE auto = 0'} ORDER BY updatedAt DESC`).all().map(parseRow),
+		clusters: () => db.prepare('SELECT * FROM clusters ORDER BY size DESC, latest DESC').all(),
 		row: (id) => parseRow(db.prepare('SELECT * FROM chats WHERE id = ?').get(id)),
 		byShort: (prefix) => db.prepare('SELECT * FROM chats WHERE short LIKE ?').all(`${prefix}%`).map(parseRow),
 		/** [{ id, matched, rank }] best first: how many words it has, then BM25 (title 10, summary/topics 4, text 1). */
@@ -270,12 +341,12 @@ export function sqlIndex(path) {
 			const per = new Map()
 			for (const w of words) {
 				try {
-					per.set(w, hit.all(phrase(w)))
+					per.set(w, hit.all(phrase(w)).filter((r) => !hidden.has(r.id)))
 				} catch {
 					per.set(w, [])
 				}
 			}
-			const total = db.prepare('SELECT count(*) AS n FROM chats').get().n
+			const total = db.prepare('SELECT count(*) AS n FROM chats').get().n - hidden.size
 			const out = rankHits(per, total)
 			// words that sit close together (within 12 words) in one chat count twice: "sign in with apple" in one
 			// sentence beats "sign", "apple" and "flutter" scattered over a long session
@@ -287,7 +358,7 @@ export function sqlIndex(path) {
 					/* not worth failing a search for */
 				}
 				const bonus = [...out.idf.values()].reduce((a, b) => a + b, 0)
-				const close = new Set(near.map((r) => r.id))
+				const close = new Set(near.map((r) => r.id).filter((id) => !hidden.has(id)))
 				for (const d of out) if (close.has(d.id)) {
 					d.score += bonus
 					d.near = true
@@ -305,15 +376,22 @@ export function sqlIndex(path) {
 }
 
 /** The same jobs without SQLite: everything from the files, in memory. Slower, never wrong. */
-export function scanIndex(dir) {
-	const chats = readAll(dir)
-	const rows = chats.map(rowOf).sort((a, b) => b.updatedAt - a.updatedAt)
+export function scanIndex(dir, { all: keepAuto = false } = {}) {
+	const every = readAll(dir)
+	const auto = automatedIds(every)
+	const chats = keepAuto ? every : every.filter((c) => !auto.has(c.id))
+	const typed = every.filter((c) => !auto.has(c.id))
+	let g
+	const graph = () => (g ??= graphOf(typed))
+	const rows = every.map((c) => ({ ...rowOf(c), auto: auto.has(c.id) ? 1 : 0 })).sort((a, b) => b.updatedAt - a.updatedAt)
 	const byId = new Map(rows.map((r) => [r.id, r]))
-	let edges
-	const all = () => (edges ??= chatEdges(chats))
+	const listed = rows.filter((r) => keepAuto || !r.auto)
+	const all = () => graph().edges
 	return {
 		kind: 'scan',
-		rows: () => rows,
+		automated: keepAuto ? 0 : auto.size,
+		rows: () => listed.map((r) => ({ ...r, cluster: graph().member.get(r.id) ?? null })),
+		clusters: () => graph().clusters.slice().sort((a, b) => b.size - a.size || b.latest - a.latest),
 		row: (id) => byId.get(id) ?? null,
 		byShort: (prefix) => rows.filter((r) => r.short.startsWith(prefix)),
 		search(words) {
