@@ -66,7 +66,9 @@ node $C today --provider meta                       # today's Meta AI chats
 node $C search "302 redirect" --provider chatgpt    # with the matching lines
 node $C show 1a2b3c4d                               # one chat as Markdown, secrets hidden
 node $C related 1a2b3c4d                            # chats sharing distinctive words (the extension's own graph code)
-node $C ask "how did I fix the download?"           # context pack: best 3-6 chats, trimmed, with ids to cite
+node $C recall "download redirect"                  # cheapest look: insights, chats, topics (ids + titles)
+node $C ask "how did I fix the download?" --budget 2000  # what you learned + best passages, within the budget
+node $C topics                                      # named topic clusters; then analyse --cluster <n>
 node $C analyse --today --provider meta             # analysis pack + the insight template
 node $C save - < insights.json                      # checked (sources, exact quotes, no secrets), saved as drafts
 node $C keep ins_2026-12-15_k3f9q2                  # your decision
