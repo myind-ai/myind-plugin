@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/categories.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/categories.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // categories.js — v7.1 Auto-categorisation. Local, deterministic, no server, no API key.
 // Problem with v7.0: ONE flat list of 7 generic categories, set once to "Other"
 // on save, and captures had NO category at all. A reel about video editing,

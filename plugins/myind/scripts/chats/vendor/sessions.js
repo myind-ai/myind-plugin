@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/sessions.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/sessions.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // sessions.js — coding-agent sessions (Claude Code, Codex CLI, Cursor, Gemini CLI, VS Code Copilot):
 // which project folder they ran in, and the command that reopens them in the terminal.
 // Pure functions; the reader shows "Copy resume command" and the Chats sidebar groups sessions by project.
@@ -36,4 +36,34 @@ export function projectGroups(chats){
   const m = new Map();
   for (const c of chats){ if (!isAgentChat(c)) continue; const p = projectName(c) || '(no folder)'; const g = m.get(p) || {project: p, count: 0, last: 0}; g.count++; g.last = Math.max(g.last, c.updatedAt || 0); m.set(p, g); }
   return [...m.values()].sort((a, b) => b.count - a.count || b.last - a.last);
+}
+
+// ── Automated sessions ──────────────────────────────────────────────────────
+// Not every agent session was typed by a person. Background tools run Claude Code / Codex for themselves (claude-mem's
+// observer: 506 "Condense the tool payload…" runs on the owner's machine, in ~/.claude-mem/observer-sessions) and
+// scripts fire the same one-shot prompt dozens of times (image batches). On the owner's library these were ~810 of 991
+// agent sessions, and they won search, Ask and the graph over real chats. They stay saved; they are only left out of
+// the list, Ask, the graph and the CLI's search unless asked for.
+const TOOL_DIRS = /[\\/]\.claude-mem[\\/]|[\\/]observer-sessions(?:[\\/]|$)/;
+const firstAsk = c => { const m = (c.messages || []).find(x => x && (x.role === 'user' || x.role === 'You')); return String((m && m.text) || c.firstPrompt || ''); };
+/** What a scripted prompt starts with: tags and paths removed, lower case, single spaces, first 40 characters. */
+export function automationKey(c){
+  return firstAsk(c).replace(/<[^>]{0,400}>/g, ' ').replace(/(?:^|\s)(?:\/|~\/)[^\s]+/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+const userTurns = c => (c.messages || []).filter(x => x && (x.role === 'user' || x.role === 'You')).length || (c.firstPrompt ? 1 : 0);
+/**
+ * Ids of agent sessions no person typed: run from a tool's own folder, or one of `repeat`+ sessions that open with the
+ * same prompt and have at most `maxTurns` user turns (a person who talks back is never counted). Web chats never are.
+ */
+export function automatedIds(chats, { repeat = 5, maxTurns = 2 } = {}){
+  const out = new Set(); const groups = new Map();
+  for (const c of chats || []){
+    if (!isAgentChat(c)) continue;
+    if (TOOL_DIRS.test(sessionFolder(c))) { out.add(c.id); continue; }
+    if (userTurns(c) > maxTurns) continue;
+    const k = automationKey(c); if (k.length < 20) continue;
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c.id);
+  }
+  for (const ids of groups.values()) if (ids.length >= repeat) for (const id of ids) out.add(id);
+  return out;
 }

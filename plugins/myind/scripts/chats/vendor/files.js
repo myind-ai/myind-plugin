@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/files.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/files.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // files.js — files that belong to a chat, kept as data instead of being flattened into the text.
 // A message may carry `files: [{name, kind, mime?, size?, text?, url?, id?, lang?}]`:
 //   kind: 'upload'    a file you attached (an .md, PDF, CSV, image…)

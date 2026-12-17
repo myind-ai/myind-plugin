@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/graph.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/graph.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // graph.js — dependency-free knowledge graph over chats, captures and memories.
 // v8 rebuild. What changed vs v7.2 and why:
 //  - v7.2 linked EVERY pair of chats that shared a category, folder or day → a hairball of up to
@@ -21,7 +21,11 @@ export function computeTFIDF(docs){
   return df;
 }
 
-const chatText = c => (c.title||'')+' '+(c.title||'')+' '+(c.firstPrompt||'')+' '+(c.messages||[]).map(m=>m.text).join(' ').slice(0,20000);
+// The messages part is cut at 20,000 characters. Collected only that far: joining every message of
+// every chat first (13.6 M characters for 1,169 chats) and then cutting was most of the graph's cost.
+const MSG_TEXT = 20000;
+export function messagesText(msgs){ let out=''; for(const m of msgs||[]){ out += (out?' ':'') + (m && m.text || ''); if(out.length>=MSG_TEXT) break; } return out.slice(0,MSG_TEXT); }
+const chatText = c => (c.title||'')+' '+(c.title||'')+' '+(c.firstPrompt||'')+' '+messagesText(c.messages);
 const capText = c => (c.title||'')+' '+(c.caption||'')+' '+(c.transcript||'');
 
 // opts: {captures, memories, showFolders, k}

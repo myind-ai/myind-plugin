@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/importers.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/importers.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // importers.js — bring in chats that are not on a web page:
 //  - Claude Code CLI sessions  (~/.claude/projects/<project>/<session>.jsonl)
 //  - Codex CLI sessions        (~/.codex/sessions/**/rollout-*.jsonl)

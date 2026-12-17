@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/db.js at commit 0a2d3b5. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/db.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // db.js — Organizer v6. DB name SAME as v5 so chats survive. Version 3 adds captures + memories.
 // Invariants (unchanged from v5): createdAt once, user fields NEVER overwritten by auto-capture, delete = hard delete + token cleanup.
 // New in v6: captures (reels/posts/pages), memories (facts with provenance), unifiedSearch across all three.
