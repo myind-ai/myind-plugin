@@ -30,8 +30,8 @@ the graph modules it only needs when the index is rebuilt. The worker version ha
 
 ## Tests
 
-`npm test`: 155, 153 pass, 1 skipped, 1 fail: "hooks are fast (under 1 s)" at load average 100+ (Node start alone
-~200 ms there); to rerun on a quieter machine.
+`npm test`: 155, 154 pass, 1 skipped, 0 fail (load average 14; the hook-speed test failed only at load 100+).
+Vendored modules refreshed at ai-chat-organizer `9b95e0f`.
 
 ## Files Modified
 
