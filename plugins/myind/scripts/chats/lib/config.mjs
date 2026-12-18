@@ -12,7 +12,7 @@ export const DEFAULT_REPO_NAME = 'ai-chats'
 
 export const home = () => process.env.MYIND_HOME || join(homedir(), '.myind')
 export const statePath = () => join(home(), 'chats.json')
-export const dbFile = () => process.env.MYIND_CHATS_DB || join(home(), 'chats.db')
+export const dbFile = () => process.env.MYIND_CHATS_DB || join(home(), 'chats-v3.db') // one file per index format: 0.7.0 (chats.db) and 0.8.0 never rebuild each other's
 /** Sessions read from this computer's CLI logs (import-local) that are not in the repository yet: a cache, never pushed
  * unless the owner says --push. Same file layout as the repository (aico/chats/<provider>/<aa>/<sha1>.json). */
 export const localRoot = () => join(home(), 'chats', 'local')

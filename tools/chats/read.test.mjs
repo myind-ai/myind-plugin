@@ -22,7 +22,7 @@ test('sync clones aico/ sparsely, builds the index keyed on HEAD, and counts per
 	assert.deepEqual(j.providers, { meta: 2, chatgpt: 2, claude: 1, 'codex-cli': 1, grok: 1 })
 	assert.equal(j.pulled, false, 'pulled under 10 minutes ago: no pull')
 	assert.equal(j.index.rebuilt, false, 'HEAD did not move: no rebuild')
-	assert.ok(existsSync(join(w.env.MYIND_HOME, 'chats.db')))
+	assert.ok(existsSync(join(w.env.MYIND_HOME, 'chats-v3.db')))
 })
 
 test('a new commit upstream: sync --force pulls and rebuilds; without --force it waits 10 minutes', () => {
