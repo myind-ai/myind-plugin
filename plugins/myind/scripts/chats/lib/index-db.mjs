@@ -6,8 +6,16 @@
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname } from 'node:path'
-import { buildGraph, communities, tokenizeLocal } from '../vendor/graph.js'
-import { automatedIds } from '../vendor/sessions.js'
+import { createRequire } from 'node:module'
+// graph.js and sessions.js are needed only to (re)build the index, not on every hook run: loaded on first use
+// (require of an ES module, Node 22.12+), which takes ~80-120 ms off each prompt hook under load.
+const need = createRequire(import.meta.url)
+let G, S
+const graphMod = () => (G ??= need('../vendor/graph.js'))
+const buildGraph = (...a) => graphMod().buildGraph(...a)
+const communities = (...a) => graphMod().communities(...a)
+const tokenizeLocal = (...a) => graphMod().tokenizeLocal(...a)
+const automatedIds = (...a) => (S ??= need('../vendor/sessions.js')).automatedIds(...a)
 import { chatFiles, displayTitle, readChatFile, shortOf, timeOf, toMs } from './chats.mjs'
 import { localStamp } from './config.mjs'
 import { localChats } from './local.mjs'
