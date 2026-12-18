@@ -37,3 +37,10 @@ Vendored modules refreshed at ai-chat-organizer `9b95e0f`.
 
 - `plugins/myind/scripts/chats/lib/config.mjs`, `lib/read.mjs`, `lib/index-db.mjs`, `myind-chats.mjs`,
   `plugins/myind/worker/version.mjs`, `plugins/myind/skills/chats/SKILL.md`, `tools/chats/read.test.mjs`
+
+## 0.8.1 (same day, end-to-end check after install)
+
+- `hook.mjs`: request words ("search", "find", "show", "tell", "chat", "about" …) no longer count as what a chat is
+  about, and a match needs 60% of the query's rarity (was 50%). "search my chats and tell me what I asked" now
+  matches nothing instead of any chat that says "search". Test added in `tools/chats/hooks.test.mjs`.
+- Version 0.8.1 in `package.json`, `plugin.json`, `worker/version.mjs`.

@@ -90,12 +90,12 @@ export function promptLines(store, prompt) {
 		if (!list.length) note = `No ${provider ? `${label(provider)} ` : ''}chats since ${when(from)} in the local copy${store.lastPull ? ` (last pulled ${when(store.lastPull)})` : ''}.`
 		else if (list.length > MAX_LINES) note = `${list.length - MAX_LINES} more: myind-chats today${provider ? ` --provider ${provider}` : ''} --since ${day ?? '7d'}`
 	} else if (aboutChats) {
-		const words = queryWords(text.replace(CHAT_WORDS, ' ')).filter((w) => !/^(meta|chatgpt|gpt|grok|claude|codex|gemini|ai)$/.test(w))
+		const words = queryWords(text.replace(CHAT_WORDS, ' ')).filter((w) => !/^(meta|chatgpt|gpt|grok|claude|codex|gemini|ai|search|find|look|show|tell|check|recall|remember|use|open|read|ask|asked|said|talked|discuss|discussed|chat|chats|conversation|about)$/.test(w)) // request words are not what the chat is about
 		if (words.length) {
 			const hits = store.index.search(words)
-			// strong enough: the chat holds words worth at least half of the query's total rarity (one common word
-			// shared by hundreds of chats never qualifies)
-			const need = 0.5 * [...hits.idf.values()].reduce((a, b) => a + b, 0)
+			// strong enough: the chat holds words worth at least 60% of the query's total rarity, so the rare words must
+			// match (common ones like "github" + "release" alone never qualify)
+			const need = 0.6 * [...hits.idf.values()].reduce((a, b) => a + b, 0)
 			for (const h of hits.slice(0, 20)) {
 				const r = store.index.row(h.id)
 				if (r && !r.auto && (!provider || r.provider === provider) && h.matched >= Math.min(2, words.length) && h.score >= need) found.set(r.id, r)

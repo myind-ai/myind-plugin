@@ -38,6 +38,7 @@ test('UserPromptSubmit: a provider and a day lists that day\'s chats, one line e
 test('UserPromptSubmit: a chat id, or "my chats" plus words, finds them; other prompts get nothing', () => {
 	assert.match(prompt(`continue from ${sha1('claude:DDD444').slice(0, 8)} please`).out, /Release downloads failing/)
 	assert.match(prompt('search my chats for the github release redirect').out, /GitHub release download redirect/)
+	assert.equal(prompt('search my chats and tell me what I asked').out, '', 'request words alone match nothing')
 	for (const p of ['fix the failing test in src/app.ts', 'refactor the Meta AI adapter', 'commit 1a2b3c4d and push', '/myind:chats', '']) assert.equal(prompt(p).out, '', p)
 })
 
