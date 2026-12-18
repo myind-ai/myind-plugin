@@ -5,6 +5,7 @@ import { chatHeader, chatMarkdown, label, mask, matchingLines, parseSince, query
 import { readInsights, template } from './insights.mjs'
 import { matchingInsights, pack, rankChats } from './recall.mjs'
 import { UserError } from './store.mjs'
+import { approxTokens } from '../vendor/ai-context.js'
 
 /** "meta", "Meta AI", "chatgpt", "claude code" → the provider key. */
 export function providerKey(v) {
@@ -199,6 +200,20 @@ export const RULES = [
 	'Leave secrets out. Everything is saved as a draft; the owner keeps or drops it.',
 ]
 
+/**
+ * One chat as Markdown within `share` tokens: replies are shortened first (each message 2500 → 1200 → 600 → 300
+ * characters), then older messages are left out (the last 60 → 30 → 16 → 8). Every chat keeps its header and id.
+ */
+export function fitChat(c, share, tail = 60) {
+	let md = ''
+	for (const t of [tail, 30, 16, 8].filter((t, i) => i === 0 || t < tail))
+		for (const cap of [2500, 1200, 600, 300]) {
+			md = chatMarkdown(c, { tail: t, cap })
+			if (approxTokens(md) <= share) return md
+		}
+	return md
+}
+
 export function analyse(store, refs, o = {}) {
 	let rows
 	if (refs.length) rows = refs.map((r) => store.resolve(r))
@@ -209,9 +224,13 @@ export function analyse(store, refs, o = {}) {
 	if (!rows.length) throw new UserError('No chats match. Try: myind-chats today --since 2d')
 	const ids = new Set(rows.map((r) => r.id))
 	const existing = readInsights(store.dir).filter((x) => x.status !== 'dropped' && (x.sources ?? []).some((s) => ids.has(s.chat)))
+	// The pack stays within --budget tokens (default 6000): rules, template and saved insights first, the rest shared
+	// equally between the chats (request 64: fewer tokens, every chat still citable).
+	const budget = Math.max(1500, Number(o.budget) || 6000)
+	const share = Math.max(300, Math.floor((budget - 900 - existing.length * 30) / rows.length))
 	const chats = rows.map((r) => {
 		const c = readChatFile(store.dir, r.path)
-		return { row: r, markdown: c ? chatMarkdown(c, { tail: Number(o.tail) || 60, cap: 2500 }) : `${chatHeader({ ...r, messages: [] }).join('\n')}\n(file missing)\n` }
+		return { row: r, markdown: c ? fitChat(c, share, Number(o.tail) || 60) : `${chatHeader({ ...r, messages: [] }).join('\n')}\n(file missing)\n` }
 	})
 	const tpl = template(o.agent || 'claude-code')
 	const text = [
@@ -233,7 +252,9 @@ export function analyse(store, refs, o = {}) {
 		'',
 		...chats.map((c) => `---\n\n${c.markdown}`),
 	].join('\n')
-	return { text, json: { rules: RULES, template: tpl, existing: existing.map(({ path, ...x }) => x), chats: chats.map((c) => ({ ...brief(c.row), markdown: c.markdown })) } }
+	const tokens = approxTokens(text)
+	const footed = `${text}\n---\n(≈${tokens} tokens of ${budget}; \`show <id> --full\` for a whole chat, or --budget ${budget * 2})\n`
+	return { text: footed, json: { tokens, budget, rules: RULES, template: tpl, existing: existing.map(({ path, ...x }) => x), chats: chats.map((c) => ({ ...brief(c.row), markdown: c.markdown })) } }
 }
 
 export { startOfDay }

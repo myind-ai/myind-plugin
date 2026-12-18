@@ -39,7 +39,7 @@ says what is missing. **First time:** `node "$C" sync` (it guesses `<gh login>/a
 | answer a question | `ask "question" [--budget 2000]` → what you learned, then the best passages, never over the budget |
 | similar | `related <id>` · `graph <id>` · `graph cluster:n` · `graph topic:x` · `graph '#tag'` · `graph folder:x` |
 | topics across everything | `topics` → named clusters of the keyword graph (`cluster:n`, size, latest) |
-| analyse | `analyse <id> <id> …` · `analyse --today [--provider meta]` · `analyse --cluster n` → analysis pack |
+| analyse | `analyse <id> <id> …` · `analyse --today [--provider meta]` · `analyse --cluster n` → analysis pack within `--budget 6000` tokens (replies shortened first) |
 | save insights | `save -` (JSON on stdin) or `save file.json`; `--dry-run` checks only |
 | review | `insights [--kind lesson] [--chat <id>] [--status draft]` · `keep <insight-id>` · `drop <insight-id>` |
 | this computer's CLI sessions | `import-local [--since 2d] [--claude-code] [--codex-cli] [--gemini-cli]` (kept local, never pushed) |

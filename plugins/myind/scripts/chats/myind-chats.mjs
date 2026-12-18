@@ -52,7 +52,7 @@ const HELP = `myind-chats: your AI chats (from the Chat Organiser extension's pr
   ask "question" [--budget 2000]           context pack within a token budget: what you learned, then the best
                                            passages (BM25 + graph + your keep/drop decisions), with ids to cite
   topics [--limit 25]                      topic clusters of the keyword graph, biggest first
-  analyse <id>… | --today | --cluster n    analysis pack: chats + existing insights + the insight template
+  analyse <id>… | --today | --cluster n    analysis pack within --budget 6000 tokens: chats + existing insights + template
   save <file | ->  [--dry-run]             check and save insights as drafts (commit in the local clone)
   keep <insight-id>… / drop <insight-id>…  the owner's decision (commit in the local clone)
   insights [--kind lesson] [--chat <id>] [--status draft]
