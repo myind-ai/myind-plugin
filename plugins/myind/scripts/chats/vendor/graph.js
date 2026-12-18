@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/graph.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/graph.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // graph.js — dependency-free knowledge graph over chats, captures and memories.
 // v8 rebuild. What changed vs v7.2 and why:
 //  - v7.2 linked EVERY pair of chats that shared a category, folder or day → a hairball of up to
@@ -28,7 +28,9 @@ export function messagesText(msgs){ let out=''; for(const m of msgs||[]){ out +=
 const chatText = c => (c.title||'')+' '+(c.title||'')+' '+(c.firstPrompt||'')+' '+messagesText(c.messages);
 const capText = c => (c.title||'')+' '+(c.caption||'')+' '+(c.transcript||'');
 
-// opts: {captures, memories, showFolders, k}
+// opts: {captures, memories, insights, showFolders, k}
+// insights (request 64): each kept or draft insight written by myind-chats is a node joined to the chats it cites;
+// dropped ones and ones whose chats are not in this graph are left out.
 export function buildGraph(chats, opts={}){
   const captures = opts.captures||[], memories = opts.memories||[], K = opts.k||4;
   const nodes=[]; const edges=[]; const nodeById=new Map(); const edgeMap=new Map();
@@ -50,6 +52,10 @@ export function buildGraph(chats, opts={}){
   for(const m of memories){
     add('mem:'+m.id, m.fact, 'memory', {memory:m});
     for(const s of (m.sourceIds||[])){ if(s.startsWith('chat:')) link('mem:'+m.id, s, 1.2, 'source'); if(s.startsWith('capture:')) link('mem:'+m.id, 'cap:'+s.slice(8), 1.2, 'source'); }
+  }
+  for(const x of (opts.insights||[])){
+    if(!x || x.status==='dropped') continue; const src=[...new Set((x.sources||[]).map(s=>'chat:'+s.chat))].filter(id=>nodeById.has(id)); if(!src.length) continue;
+    const id='ins:'+x.id; add(id, x.title||x.kind, 'insight', {insight:x, insKind:x.kind, status:x.status}); for(const s of src) link(id, s, 1.4, 'source');
   }
   const maxDf = Math.max(3, Math.floor(N*0.6)); // words in most items say nothing; idf down-weights the rest
   const inv = new Map();

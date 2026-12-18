@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/secrets.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/secrets.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // secrets.js — find API keys, tokens and passwords that ended up in saved chats (coding-agent sessions read .env
 // files, people paste keys into chats), and hide them. Runs only on this device. Nothing found is ever logged:
 // results carry a masked preview (first 4 characters + length), never the value.

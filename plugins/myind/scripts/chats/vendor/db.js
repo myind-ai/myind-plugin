@@ -1,12 +1,13 @@
-// VENDORED: copied unchanged from ai-chat-organizer/db.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
-// db.js — Organizer v6. DB name SAME as v5 so chats survive. Version 3 adds captures + memories.
+// VENDORED: copied unchanged from ai-chat-organizer/db.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// db.js — Organizer v6. DB name SAME as v5 so chats survive. Version 3 adds captures + memories; version 5 adds insights
+// (aico.insight/1 files the myind-chats CLI writes to the sync repo; github-sync.js pulls them, the Learnings tab shows them).
 // Invariants (unchanged from v5): createdAt once, user fields NEVER overwritten by auto-capture, delete = hard delete + token cleanup.
 // New in v6: captures (reels/posts/pages), memories (facts with provenance), unifiedSearch across all three.
 // MCP servers + tool audit live in chrome.storage.local (background + dashboard both need them) — see mcp.js.
 import { classifyChatLike, classifyCaptureLike, classifyMemoryLike, migrateCategory } from './categories.js';
 import { normFile } from './files.js';
 import { scanChat, redactChat } from './secrets.js';
-const DB_NAME='meta-ai-organizer-v3'; const DB_VER=4; // name kept so existing chats survive the rename
+const DB_NAME='meta-ai-organizer-v3'; const DB_VER=5; // name kept so existing chats survive the rename
 let dbPromise=null;
 export const PROVIDERS={chatgpt:'ChatGPT',codex:'Codex',claude:'Claude',gemini:'Gemini',meta:'Meta AI',grok:'Grok',deepseek:'DeepSeek',perplexity:'Perplexity',kimi:'Kimi',copilot:'Copilot',mistral:'Le Chat',qwen:'Qwen','claude-code':'Claude Code','codex-cli':'Codex CLI',cursor:'Cursor','gemini-cli':'Gemini CLI','copilot-vscode':'Copilot (VS Code)',demo:'Demo'};
 export function providerLabel(p){ return PROVIDERS[p]||p||'Unknown'; }
@@ -26,11 +27,12 @@ export function openDB(){ if(dbPromise) return dbPromise; dbPromise=new Promise(
     if(!db.objectStoreNames.contains('meta')) db.createObjectStore('meta',{keyPath:'key'});
     if(!db.objectStoreNames.contains('captures')){ const s=db.createObjectStore('captures',{keyPath:'id'}); s.createIndex('platform','platform'); s.createIndex('type','type'); s.createIndex('capturedAt','capturedAt'); s.createIndex('author','author'); }
     if(!db.objectStoreNames.contains('memories')){ const s=db.createObjectStore('memories',{keyPath:'id'}); s.createIndex('createdAt','createdAt'); s.createIndex('pinned','pinned'); }
+    if(!db.objectStoreNames.contains('insights')){ const s=db.createObjectStore('insights',{keyPath:'id'}); s.createIndex('status','status'); s.createIndex('kind','kind'); } // v5: only adds a store, existing data untouched
     // v4: provider on every chat. Old v7.2 rows were all meta.ai and saved with newlines collapsed.
     const chats=tx.objectStore('chats'); if(!chats.indexNames.contains('provider')) chats.createIndex('provider','provider');
     if(ev.oldVersion<4 && ev.oldVersion>0){ chats.openCursor().onsuccess=(e)=>{ const cur=e.target.result; if(!cur) return; const row=cur.value; if(!row.provider){ row.provider=providerOf(row); row.legacyFlat=row.source!=='demo'; cur.update(row); } cur.continue(); }; }
   };
-  req.onsuccess=()=>res(req.result); req.onerror=()=>rej(req.error); }); return dbPromise; }
+  req.onsuccess=()=>{ const db=req.result; db.onversionchange=()=>{ db.close(); dbPromise=null; }; res(db); }; req.onerror=()=>rej(req.error); }); return dbPromise; } // a newer version opening elsewhere is not blocked by this page
 const STOP=new Set('a an the and or of to in on for with is are was were be by at from as it this that you your we our they their he she his her not no yes if but so do does did can could will would should may might have has had what when where who why how then than too very just also'.split(' '));
 export function tokenize(text){ if(!text) return []; return (String(text).toLowerCase().match(/[a-z0-9\u0900-\u097F]+/g)||[]).filter(t=>t.length>1 && !STOP.has(t)).slice(0,2000); }
 export function hashChat(title, messages){ let h=0; const s=title+'|'+(messages||[]).map(m=>m.role+':'+m.text+((m.files&&m.files.length)?'|f:'+m.files.map(f=>f.name+(f.text?':'+f.text.length:'')).join(','):'')).join('\n'); for(let i=0;i<s.length;i++){ h=((h<<5)-h)+s.charCodeAt(i); h|=0; } return String(h); }
@@ -110,3 +112,7 @@ export async function putChatsRaw(rows){ const db=await openDB(); let n=0; for(c
 export async function putRowsRaw(store, rows){ if(!rows.length) return 0; const db=await openDB(); await new Promise((res,rej)=>{ const tx=db.transaction(store,'readwrite'); const s=tx.objectStore(store); for(const r of rows) if(r&&r.id) s.put(r); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); return rows.length; }
 export async function getMeta(key){ const db=await openDB(); const r=await getRaw(db,'meta',key); return r?r.value:undefined; }
 export async function setMeta(key,value){ const db=await openDB(); await new Promise((res,rej)=>{ const tx=db.transaction('meta','readwrite'); tx.objectStore('meta').put({key,value}); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); }
+// ---- Insights (v5): rows are {id, kind, title, …, status, file, path, dirty}. See github-sync.js for the sync rules. ----
+export async function getAllInsights(){ const db=await openDB(); return new Promise(r=>{ const q=db.transaction('insights').objectStore('insights').getAll(); q.onsuccess=()=>r(q.result||[]); q.onerror=()=>r([]); }); }
+export function putInsights(rows){ return putRowsRaw('insights', rows); }
+export async function deleteInsights(ids){ if(!ids.length) return; const db=await openDB(); await new Promise((res,rej)=>{ const tx=db.transaction('insights','readwrite'); const s=tx.objectStore('insights'); for(const id of ids) s.delete(id); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); }

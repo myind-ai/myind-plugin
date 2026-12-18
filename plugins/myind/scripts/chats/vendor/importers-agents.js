@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/importers-agents.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/importers-agents.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // importers-agents.js — more local coding-agent histories, read from files the user picks:
 //  - Cursor agent      ~/.cursor/projects/<flattened path>/agent-transcripts/<id>/<id>.jsonl
 //  - Gemini CLI        ~/.gemini/tmp/<project hash>/chats/session-*.json

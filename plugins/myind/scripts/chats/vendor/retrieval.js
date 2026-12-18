@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/retrieval.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/retrieval.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // retrieval.js — which passages of which saved chats go into the local model's small context window.
 // Pipeline (all on this device, pure functions, tested in tests/retrieval.test.mjs):
 //   1. passages  : every message is a passage (long ones split at paragraph/sentence boundaries)

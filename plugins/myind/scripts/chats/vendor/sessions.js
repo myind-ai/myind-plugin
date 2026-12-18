@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/sessions.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/sessions.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // sessions.js — coding-agent sessions (Claude Code, Codex CLI, Cursor, Gemini CLI, VS Code Copilot):
 // which project folder they ran in, and the command that reopens them in the terminal.
 // Pure functions; the reader shows "Copy resume command" and the Chats sidebar groups sessions by project.
@@ -66,4 +66,15 @@ export function automatedIds(chats, { repeat = 5, maxTurns = 2 } = {}){
   }
   for (const ids of groups.values()) if (ids.length >= repeat) for (const id of ids) out.add(id);
   return out;
+}
+
+/**
+ * Import-time split (request 64, P2): which of the `incoming` chats are automated, counted together with the library
+ * that is already saved (a scripted prompt's 5th copy may arrive in a later import). Returns {keep, skipped}.
+ */
+export function splitAutomated(incoming, existing = []){
+  const auto = automatedIds([...existing.filter(c => !incoming.some(i => i.id === c.id)), ...incoming]);
+  const keep = [], skipped = [];
+  for (const c of incoming) (auto.has(c.id) ? skipped : keep).push(c);
+  return { keep, skipped };
 }

@@ -1,4 +1,4 @@
-// VENDORED: copied unchanged from ai-chat-organizer/ai-context.js at commit 0fa3fea. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
+// VENDORED: copied unchanged from ai-chat-organizer/ai-context.js at commit 9b95e0f. Do not edit here: change the extension and copy again (tools/chats/vendor.test.mjs checks the copy).
 // ai-context.js — how much text a local model can take, and how to give it the RIGHT text.
 // Checked against Chrome's docs (developer.chrome.com/docs/ai/prompt-api, /session-management, /scale-summarization,
 // 2026-12-15): a session reports contextWindow / contextUsage (older builds: inputQuota / inputUsage) in TOKENS and can
