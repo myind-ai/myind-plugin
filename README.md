@@ -43,7 +43,8 @@ node $W add https://youtu.be/<id> --words notes.txt --title "A talk"
 
 ## Your AI chats, inside Claude Code and Codex
 
-The Chat Organiser browser extension backs up your Meta AI, ChatGPT, Claude, Grok and Codex chats to your own private
+The [MyindAI Chat Organiser](https://chromewebstore.google.com/detail/cpipfnpgnhcjonlalnamjickemjjeoah) extension for
+Chrome ([what it does](https://myind.ai/chat-organiser)) saves and backs up your Meta AI, ChatGPT, Claude, Grok and Codex chats to your own private
 GitHub repository (`ai-chats`). `myind-chats` (in `plugins/myind/scripts/chats/`) lets Claude Code and Codex search,
 read, relate and analyse them through a local index (`node:sqlite` + FTS5, Node 22.18+), and save what they learn
 back as **draft** insights that you keep or drop. It calls no AI of its own: the agent you are using does the thinking.
@@ -53,7 +54,7 @@ back as **draft** insights that you keep or drop. It calls no AI of its own: the
 - **Node 22.18 or newer** (for `node:sqlite` with FTS5). Check with `node -v`.
 - **git** and the **GitHub CLI `gh`, signed in** (`gh auth login`), so your private repository can be cloned.
 - **Your own private chats repository**: the Chat Organiser extension makes it when you turn on Settings → Sync with
-  GitHub. A public repository is never read.
+  GitHub (part of its Pro plan; every install starts with 7 days of Pro). A public repository is never read.
 - Optional: `myind-chats setup --codex` for Codex, `setup --agents` / `setup --gemini` for other CLI AIs.
 
 After installing, start a new Claude Code session (or restart this one) so the chats skill loads, then run
@@ -140,6 +141,13 @@ node --test "tools/worker/*.test.mjs" "tools/chats/*.test.mjs"
 
 A local bare repository and stand-ins for `gh`, `claude`, `whisper` and `wp-brain`; no network. The chats tests seed a
 bare repository with fixture chats and use a temp `MYIND_HOME` and `CODEX_HOME`.
+
+## Who makes it, and how to help
+
+Myind AI: the [Myind app](https://apps.apple.com/app/id6829611989) for iPhone, iPad and Mac, and the
+[Chat Organiser](https://myind.ai/chat-organiser) extension. This plugin is free. If it saves you time, you can
+[buy the developer a coffee](https://buymeacoffee.com/myind). Problems and questions: open an issue here, or write to
+support@myind.ai.
 
 ## Licence
 
